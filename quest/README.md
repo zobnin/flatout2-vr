@@ -22,7 +22,7 @@ Install Git, curl, unzip, Python 3 with venv and pip, JDK 17, Android SDK platfo
    work/venv/bin/python quest/tools/lift.py
    ```
 
-   The translation step generates the executable profile and switch tables in `work/gen/` from your copy of the game. Keep the entire `work/` directory and the resulting APK private.
+   The translation step generates the executable profile and switch tables in `work/gen/` from your copy of the game. Keep your local `work/` directory private. It contains your game files and generated code.
 
 3. Build the APK. For changes to the native runtime or renderer, repeat only this step and install the APK again. After changing the game executable, `quest/tools/hooks.txt` or the translation scripts, rerun `work/venv/bin/python quest/tools/lift.py` first.
 

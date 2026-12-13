@@ -18,9 +18,9 @@ The port is experimental. Testing on Quest 3 has covered career races, single ra
 
 ## Install on Quest
 
-You need a supported PC copy of FlatOut 2, two Touch controllers and a locally built APK. The repository contains the port’s source code. Keep your generated code, APK and game files private.
+You need two Touch controllers and your own [supported PC copy of FlatOut 2](#supported-game-files) from Steam or GOG. The APK includes the ARM64 runtime and recompiled code. You supply the original game files during setup.
 
-1. **Build and sideload the APK.** Follow the [Linux build guide](quest/README.md#build-on-linux) to create the Android app from your copy of the game and install it on Quest.
+1. **[Download the latest APK](https://github.com/zobnin/flatout2-vr/releases/latest)** and sideload it on your Quest. Each release includes a SHA-256 checksum. To build from source, follow the [Linux build guide](quest/README.md#build-on-linux).
 2. **Copy the game to the headset.** Put one of the sources below in **Downloads**. Leave about **3.6 GB free** in addition to the source files.
 3. **Open FlatOut 2 VR.** Select **Choose folder** and open the folder containing `FlatOut2.exe`, then select **Use this folder**. For a ZIP or GOG installer, select **Choose BIN or ZIP** and pick the file.
 4. **Select Play in VR** once verification finishes. You can now delete the source copy from Downloads. Keep your original PC files.
@@ -37,7 +37,7 @@ Use unmodified files from one edition. ZIPs must contain a single game folder an
 
 ### Updates and saves
 
-For an APK update, install the new build over the existing app. **Back up your career before uninstalling.** The headset stores profiles in `Android/data/io.github.flatout2.quest/files/gamedata/Savegame/` and VR settings in `Android/data/io.github.flatout2.quest/files/vr-display.cfg`.
+To update a GitHub release, install the new APK over the existing app. Locally built debug APKs use a different signing key, so Android may require you to uninstall the debug build before switching to a release. **Back up your career before uninstalling.** The headset stores profiles in `Android/data/io.github.flatout2.quest/files/gamedata/Savegame/` and VR settings in `Android/data/io.github.flatout2.quest/files/vr-display.cfg`.
 
 To switch editions or reinstall, close the game and copy the new folder, ZIP or BIN into `Android/media/io.github.flatout2.quest/Import/`. Open FlatOut 2 VR, select the source and confirm the replacement. This folder also works if the system file picker is unavailable. Empty it after import to go straight into VR on subsequent launches.
 
