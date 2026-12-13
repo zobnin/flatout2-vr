@@ -1,0 +1,91 @@
+#pragma once
+#include <cstdint>
+#include <string>
+#include <string_view>
+
+namespace quest {
+// Uniforms persist across program switches. Each program needs its own copy
+// of the last view and the identity of the last multiview matrix pair.
+struct ViewUniforms {
+    float tanX{}, tanY{}, mode = -2;
+    uint64_t eyeRevision = UINT64_MAX;
+    bool tracked{};
+
+    bool updateView(float x, float y, float nextMode) {
+        if (x == tanX && y == tanY && mode == nextMode) return false;
+        tanX = x;
+        tanY = y;
+        mode = nextMode;
+        return true;
+    }
+
+    bool updateEyes(uint64_t revision, bool sceneRelative) {
+        if (eyeRevision == revision && tracked == sceneRelative) return false;
+        eyeRevision = revision;
+        tracked = sceneRelative;
+        return true;
+    }
+};
+
+// Apply the eye transform after MojoShader has finished writing clip coordinates.
+// Preserve every other output, including fog and material texture coordinates.
+inline void addEyeTransform(std::string& src) {
+    src.insert(src.find("void main()"), "uniform highp mat4 fo2Eye;\nuniform highp vec3 fo2View;\n");
+    src.insert(src.rfind('}'), R"(
+    if (fo2View.z > 0.5) {
+        if (fo2View.z < 1.5 || fo2View.z > 2.5) {
+            // The sky is a direction at infinity. Preserve head rotation,
+            // but never translate it with the viewer or either eye.
+            bool sky = fo2View.z > 2.5;
+            gl_Position = fo2Eye * vec4(gl_Position.xy * fo2View.xy, -gl_Position.w, sky ? 0.0 : 1.0);
+            // A sky face can span both sides of the eye plane. Keep it
+            // midway between the depth clip planes even at grazing angles.
+            // Depth testing and writes are off for this background pass.
+            if (sky) gl_Position.z = 0.0;
+        } else {
+            // Screen vertices use a dashboard plane. Keep their original depth.
+            vec4 hud = fo2Eye * vec4(gl_Position.xy * vec2(0.96, 0.72),
+                                     -2.0 * gl_Position.w, gl_Position.w);
+            hud.z = gl_Position.z * (hud.w / gl_Position.w);
+            gl_Position = hud;
+        }
+    } else if (fo2View.z < -0.5) {
+        // The fade covers each eye in clip space, even during a
+        // head turn. Snap its four corners past D3D's half-pixel offset.
+        gl_Position.xy = sign(gl_Position.xy) * gl_Position.w;
+    }
+)");
+}
+
+// Both the fixed function generator and the game's MojoShader translator
+// produce ES 1.00. Upgrade the final pair together, after all D3D-specific
+// edits. Keep the original sources for offscreen draws and the fallback.
+inline std::string multiviewSource(std::string src, bool vertex) {
+    auto replace = [&](std::string_view from, std::string_view to) {
+        for (size_t at = 0; (at = src.find(from, at)) != std::string::npos; at += to.size())
+            src.replace(at, from.size(), to);
+    };
+    replace("#version 100", "#version 300 es");
+    replace("varying ", vertex ? "out " : "in ");
+    replace("attribute ", "in ");
+    replace("texture2DProj(", "textureProj(");
+    replace("texture2DLod(", "textureLod(");
+    replace("textureCubeLod(", "textureLod(");
+    replace("texture2D(", "texture(");
+    replace("textureCube(", "texture(");
+    if (vertex) {
+        replace("#version 300 es", "#version 300 es\n#extension GL_OVR_multiview2 : require\n"
+                                   "layout(num_views = 2) in;");
+        replace("uniform highp mat4 fo2Eye;", "uniform highp mat4 fo2Eyes[2];\n"
+                                             "#define fo2Eye fo2Eyes[gl_ViewID_OVR]");
+    } else {
+        replace("#extension GL_EXT_frag_depth : enable", "");
+        replace("gl_FragDepthEXT", "gl_FragDepth");
+        replace("gl_FragColor", "fo2Color");
+        replace("gl_FragData[0]", "fo2Color");
+        replace("precision mediump float;", "precision mediump float;\n"
+                                            "layout(location = 0) out mediump vec4 fo2Color;");
+    }
+    return src;
+}
+} // namespace quest

@@ -1,0 +1,40 @@
+# Single-player scene in FlatOut2.exe. Preserve the game camera outside rendering.
+0x004C9F7E after the main camera frustum has been built, before visibility and drawing
+0x0058B03E stabilize the far clip plane and object visibility before both world traversals
+0x004CBCF0 after drawing and restoring the player's zoom
+# The tire loader appends a null mesh to each of the four wheel LOD lists.
+0x00431421 keep the last tire mesh at distance
+# Race transitions (including Retry Race) and car resets each flush a single fade quad.
+0x0045FE81 before flushing the screen fade
+0x0045FE8C after flushing the screen fade
+0x00477EAB before flushing the car reset fade
+0x00477EB6 after flushing the car reset fade
+# Both pause menu layouts add sound options before the remaining race actions.
+0x00493314 insert the VR display item after sound options
+0x00493529 insert the VR display item after sound options
+# Extend the native slider view only when the VR icon has focus.
+0x00499A07 title
+0x00499B4D focus highlight for the VR rows
+0x00499DFC label of the current row
+0x00499E30 slider fill percentage
+0x0049A03E value next to the slider
+0x0049A24C repeat the native row layout for the FPS switch
+0x0049A47B navigate the VR rows independently of the volume controls
+0x0049A49D selected row and signed adjustment before the volume write
+0x0049A511 leave the slider view with the native back action
+# Extend the game's Lua Input library while its table is on the stack.
+0x004A71B6 register the Quest display settings for OptionsMenu.bed
+# Touch is the sole DirectInput gamepad on Quest. Keep keyboard menu navigation.
+0x00550044 choose the Touch device before the controller GUID lookup
+0x0055E662 populate the default gamepad action map before it is saved
+0x004AE58F name the actual Touch binding in Input.GetButtonName
+0x004AE612 route raw Touch inputs to Input.RemapBegin
+0x004AE6B6 return to menu navigation on Input.RemapEnd
+0x0055E727 ignore keyboard shortcuts during a Touch remap, except cancellation
+# The sky dome builds its own projection from the flat-screen FOV.
+0x0059964C override the sky projection before binding it
+0x004CA0FD restore normal stereo mapping after the sky draw
+# Spark ribbons are built on the CPU from a history of flat camera matrices.
+0x0058F06F supply the tracked render camera for the spark batch
+# Fire and smoke use an indexed quad batch, separate from the spark strips.
+0x0059F2DB face the completed sprite quads toward the viewer before unlocking the buffer

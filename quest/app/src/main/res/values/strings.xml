@@ -1,0 +1,30 @@
+<resources>
+    <string name="title">Game installation</string>
+    <string name="instructions">Copy your files to Downloads on Quest. Choose your Steam or GOG game folder, a ZIP of that folder, or the GOG 1.0 (26697) -1.bin file.</string>
+    <string name="choose_file">Choose BIN or ZIP</string>
+    <string name="choose_folder">Choose folder</string>
+    <string name="inbox">From headset</string>
+    <string name="play">Play in VR</string>
+    <string name="cancel">Cancel import</string>
+    <string name="cancelling">Cancelling…</string>
+    <string name="ready">Ready to play · %1$s</string>
+    <string name="complete">Import complete. All files verified.</string>
+    <string name="space">%1$s free   /   Up to %2$s required</string>
+    <string name="progress">%1$s   ·   %2$d%%   ·   %3$s of %4$s</string>
+    <string name="scanning">Reading files…</string>
+    <string name="finishing">Finishing installation…</string>
+    <string name="usb">USB folder for direct import\n%1$s</string>
+    <string name="replace">Replace game files?</string>
+    <string name="preserve">Your career and settings will be kept. Original files will stay in the source folder.</string>
+    <string name="install">Import</string>
+    <string name="cancelled">Import cancelled. No game files were replaced.</string>
+    <string name="busy">Close the game before replacing files.</string>
+    <string name="failed">Could not read or write the files. Check storage and select the source again.</string>
+    <string name="missing">Missing files — %1$s. For DirectX you can also include Apr2006_d3dx9_30_x86.cab.</string>
+    <string name="wrong">%1$s is damaged or from another edition. Try original Steam or GOG files.</string>
+    <string name="ambiguous">Multiple game folders or duplicate files. Choose one copy of the game.</string>
+    <string name="nospace">Free up space on the headset and try again.</string>
+    <string name="gog">Select setup_flatout_2_1.0_(26697)-1.bin or a ZIP of the game. The setup EXE is not needed.</string>
+    <string name="zip">Cannot read this ZIP. Select an unencrypted ZIP containing the installed game.</string>
+    <string name="no_picker">File picker unavailable. Copy the files to the USB folder below and reopen the app.</string>
+</resources>

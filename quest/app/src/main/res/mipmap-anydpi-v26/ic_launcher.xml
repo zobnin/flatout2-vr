@@ -1,0 +1,11 @@
+<adaptive-icon xmlns:android="http://schemas.android.com/apk/res/android">
+    <background>
+        <shape android:shape="rectangle">
+            <gradient android:angle="90" android:startColor="#090B11"
+                android:endColor="#343A48" />
+        </shape>
+    </background>
+    <foreground>
+        <inset android:drawable="@drawable/launcher_mark" android:inset="24%" />
+    </foreground>
+</adaptive-icon>

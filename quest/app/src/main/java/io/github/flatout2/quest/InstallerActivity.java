@@ -1,0 +1,253 @@
+package io.github.flatout2.quest;
+
+import android.app.Activity;
+import android.app.AlertDialog;
+import android.content.ActivityNotFoundException;
+import android.content.Intent;
+import android.os.Bundle;
+import android.provider.DocumentsContract;
+import android.text.format.Formatter;
+import android.util.Log;
+import android.view.View;
+import android.view.WindowManager;
+import android.widget.*;
+
+import java.io.*;
+import java.util.List;
+import java.util.zip.ZipException;
+
+public final class InstallerActivity extends Activity {
+    static final String SHOW_INSTALLER = "showInstaller";
+    private static final int FILE = 1, DIRECTORY = 2;
+    private File base, inbox;
+    private GameImport.Edition installed;
+    private GameImport.Input picked;
+    private TextView title, message, space, hint;
+    private ProgressBar progress;
+    private LinearLayout files;
+    private Button play, cancel;
+    private final Runnable refresh = this::render;
+
+    // Survive panel recreation and temporary switches to the system picker.
+    // The worker holds the application context only, never the activity.
+    private static final class Job implements GameImport.Progress {
+        enum Phase { CHECKING, COPYING, CANCELLED, COMMITTING, FINISHED }
+        volatile Phase phase;
+        String file = "", result;
+        long done, total;
+        GameImport.Edition edition;
+
+        Job(boolean importing) { phase = importing ? Phase.COPYING : Phase.CHECKING; }
+
+        synchronized void cancel() {
+            if (phase == Phase.COPYING) phase = Phase.CANCELLED;
+        }
+
+        @Override public synchronized void beginCommit() throws IOException {
+            if (phase == Phase.CANCELLED) throw new InterruptedIOException();
+            phase = Phase.COMMITTING;
+        }
+
+        @Override public synchronized void update(String name, long bytes, long total) throws IOException {
+            if (phase == Phase.CANCELLED) throw new InterruptedIOException();
+            file = name;
+            this.total = total;
+            done = bytes;
+        }
+    }
+    private static Job job;
+
+    @Override protected void onCreate(Bundle state) {
+        super.onCreate(state);
+        base = getExternalFilesDir(null);
+        File[] media = getExternalMediaDirs();
+        if (media.length > 0 && media[0] != null) {
+            File dir = new File(media[0], "Import");
+            if (dir.isDirectory() || dir.mkdirs()) inbox = dir;
+        }
+        if (state == null && job == null && base != null && !getIntent().getBooleanExtra(SHOW_INSTALLER, false)
+                && GameImport.canAutoLaunch(base)
+                && Sources.inbox(inbox).isEmpty()) {
+            launch();
+            return;
+        }
+        setContentView(R.layout.installer);
+        title = findViewById(R.id.title);
+        message = findViewById(R.id.message);
+        progress = findViewById(R.id.progress);
+        space = findViewById(R.id.space);
+        files = findViewById(R.id.files);
+        hint = findViewById(R.id.hint);
+        play = findViewById(R.id.play);
+        cancel = findViewById(R.id.cancel);
+        play.setOnClickListener(view -> launch());
+        cancel.setOnClickListener(view -> {
+            if (job != null) job.cancel();
+        });
+        findViewById(R.id.file).setOnClickListener(view -> pick(FILE));
+        findViewById(R.id.folder).setOnClickListener(view -> pick(DIRECTORY));
+        if (job == null && base != null) start(null);
+    }
+
+    private void launch() {
+        Intent game = new Intent(this, GameActivity.class).setAction(Intent.ACTION_MAIN)
+                .addCategory("com.oculus.intent.category.VR").addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
+        startActivity(game);
+        finishAndRemoveTask();
+    }
+
+    private void pick(int request) {
+        Intent picker = new Intent(request == FILE ? Intent.ACTION_OPEN_DOCUMENT : Intent.ACTION_OPEN_DOCUMENT_TREE);
+        if (request == FILE) picker.setType("*/*").addCategory(Intent.CATEGORY_OPENABLE);
+        picker.putExtra(DocumentsContract.EXTRA_INITIAL_URI, DocumentsContract.buildDocumentUri(
+                "com.android.externalstorage.documents", "primary:Download"));
+        try {
+            startActivityForResult(picker, request);
+        } catch (ActivityNotFoundException | SecurityException e) {
+            message.setVisibility(View.VISIBLE);
+            message.setText(R.string.no_picker);
+        }
+    }
+
+    @Override protected void onActivityResult(int request, int result, Intent data) {
+        super.onActivityResult(request, result, data);
+        if (result == RESULT_OK && data != null && data.getData() != null &&
+                (request == FILE || request == DIRECTORY)) {
+            GameImport.Input input = Sources.document(getApplicationContext().getContentResolver(),
+                    data.getData(), request == DIRECTORY);
+            // Activity recreation can overlap the initial installation check.
+            if (job != null) picked = input;
+            else confirm(input);
+        }
+    }
+
+    private void confirm(GameImport.Input input) {
+        if (job != null || base == null) return;
+        if (installed == null && !GameImport.canAutoLaunch(base)) {
+            start(input);
+            return;
+        }
+        new AlertDialog.Builder(this).setTitle(R.string.replace).setMessage(R.string.preserve)
+                .setNegativeButton(android.R.string.cancel, null)
+                .setPositiveButton(R.string.install, (dialog, which) -> start(input)).show();
+    }
+
+    private void start(GameImport.Input input) {
+        if (job != null) return;
+        Job current = job = new Job(input != null);
+        android.content.Context context = getApplicationContext();
+        File root = base;
+        new Thread(() -> {
+            try (FileOutputStream lock = GameActivity.acquire(context)) {
+                if (lock == null) current.result = context.getString(R.string.busy);
+                else {
+                    GameImport importer = new GameImport(root, current);
+                    try {
+                        if (input == null) importer.recover();
+                        else {
+                            current.edition = importer.install(input);
+                            current.result = context.getString(R.string.complete);
+                        }
+                    } finally {
+                        if (current.edition == null) current.edition = importer.installedEdition();
+                    }
+                }
+            } catch (GameImport.Failure e) {
+                int reason;
+                switch (e.reason) {
+                    case SPACE: reason = R.string.nospace; break;
+                    case INVALID: reason = R.string.wrong; break;
+                    case MISSING: reason = R.string.missing; break;
+                    case AMBIGUOUS: reason = R.string.ambiguous; break;
+                    case ZIP: reason = R.string.zip; break;
+                    default: reason = R.string.gog;
+                }
+                current.result = context.getString(reason, e.getMessage());
+            } catch (IOException | RuntimeException e) {
+                boolean cancelled = current.phase == Job.Phase.CANCELLED;
+                if (!cancelled) Log.w("FO2Import", "Import failed", e);
+                current.result = context.getString(cancelled ? R.string.cancelled :
+                        e instanceof ZipException ? R.string.zip : R.string.failed);
+            } finally {
+                synchronized (current) { current.phase = Job.Phase.FINISHED; }
+            }
+        }, "FlatOutImport").start();
+        render();
+    }
+
+    @Override protected void onStart() {
+        super.onStart();
+        if (message != null) render();
+    }
+
+    @Override protected void onStop() {
+        if (message != null) message.removeCallbacks(refresh);
+        super.onStop();
+    }
+
+    private String size(long bytes) { return Formatter.formatShortFileSize(this, bytes); }
+
+    private void render() {
+        message.removeCallbacks(refresh);
+        boolean running = job != null && job.phase != Job.Phase.FINISHED;
+        progress.setVisibility(running ? View.VISIBLE : View.GONE);
+        findViewById(R.id.choices).setVisibility(!running && base != null ? View.VISIBLE : View.GONE);
+        play.setVisibility(View.GONE);
+        cancel.setVisibility(View.GONE);
+        message.setVisibility(View.VISIBLE);
+        title.setText(R.string.title);
+        if (running) {
+            getWindow().addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON);
+            long done, total;
+            String file;
+            Job.Phase phase;
+            synchronized (job) {
+                phase = job.phase;
+                done = job.done;
+                total = job.total;
+                file = job.file;
+            }
+            int percent = (int)Math.min(99, 100 * done / Math.max(1, total));
+            progress.setIndeterminate(done == 0 || phase == Job.Phase.COMMITTING);
+            progress.setProgress(percent);
+            if (phase == Job.Phase.CANCELLED) message.setText(R.string.cancelling);
+            else if (phase == Job.Phase.COMMITTING) message.setText(R.string.finishing);
+            else if (file.isEmpty()) message.setText(R.string.scanning);
+            else message.setText(getString(R.string.progress, file, percent, size(done), size(total)));
+            if (phase == Job.Phase.COPYING) cancel.setVisibility(View.VISIBLE);
+            message.postDelayed(refresh, 180);
+            return;
+        }
+        getWindow().clearFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON);
+        if (base == null) {
+            message.setText(R.string.failed);
+            return;
+        }
+        if (job != null) {
+            message.setText(job.result);
+            installed = job.edition;
+            job = null;
+        }
+        if (message.length() == 0) message.setVisibility(View.GONE);
+        if (installed != null) {
+            title.setText(getString(R.string.ready, installed == GameImport.Edition.STEAM ? "Steam" : "GOG"));
+            play.setVisibility(View.VISIBLE);
+        }
+        space.setText(getString(R.string.space, size(base.getUsableSpace()), size(GameImport.Edition.STEAM.bytes + GameImport.RESERVE)));
+        files.removeAllViews();
+        List<File> candidates = Sources.inbox(inbox);
+        findViewById(R.id.inbox).setVisibility(candidates.isEmpty() ? View.GONE : View.VISIBLE);
+        for (File file : candidates) {
+            Button button = new Button(this, null, 0, R.style.ImportButton);
+            button.setText(file.getName());
+            button.setOnClickListener(view -> confirm(Sources.local(file)));
+            files.addView(button);
+        }
+        if (inbox != null) hint.setText(getString(R.string.usb, "Android/media/" + getPackageName() + "/Import"));
+        if (picked != null) {
+            GameImport.Input input = picked;
+            picked = null;
+            confirm(input);
+        }
+    }
+}

@@ -1,0 +1,43 @@
+# Derived from the game's executable or data: build them from your own copy, never commit them.
+*.aarch64
+*.aarch64.*
+work/
+__pycache__/
+gen/
+recomp_*.c
+recomp_*.h
+recomp_dispatch.c
+recomp_imports.c
+*lift_stats.json
+d3dx_recomp_*
+fo2_exe_profile.h
+fo2_text_tables.h
+*.exe
+*.dll
+*.bfs
+*.sav
+*.obb
+*.bin
+*.zip
+gamedata/
+Savegame/
+
+# Local Android builds, signing material and editor settings
+*.apk
+*.aab
+*.keystore
+*.jks
+*.apks
+local.properties
+.idea/
+.env
+dist/
+
+# Logs and dumps from the device
+*.log
+log*.txt
+mem*.txt
+*.pam
+*.ppm
+shadercache/
+shaderdump/

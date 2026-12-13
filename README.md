@@ -1,0 +1,94 @@
+# FlatOut 2 VR
+
+An unofficial, standalone VR port of **FlatOut 2** for **Meta Quest 2 and Quest 3**. The game runs on the headset. Once installed, you can play without a PC or a streaming connection.
+
+Switch to the driver’s seat with **X**, look through the side window as a rival pulls alongside, or turn around to watch the pileup behind you. The original game handles the racing, damage and physics. The Quest port adds stereoscopic rendering, head tracking and Touch controls.
+
+[Installation](#install-on-quest) · [Controls](#touch-controls) · [VR settings](#vr-display-settings) · [Developer guide](quest/README.md) · [Credits](#credits)
+
+## Project status
+
+The port is experimental. Testing on Quest 3 has covered career races, single races and stunt events. Performance varies with the track, the number of cars and the selected resolution.
+
+- Races run in stereo with head tracking in both cockpit and external views. Menus appear on a virtual screen.
+- The triggers give you independent analog throttle and brake control. You can remap driving actions in the game.
+- You can adjust resolution, refresh rate and the FPS counter from the pause menu. Up to 8× anisotropic filtering keeps road textures clearer in the distance.
+- The original PC game hides the wheels on distant cars while their bodies are still visible. The Quest port keeps the wheels visible without increasing the overall draw distance.
+- The headset installer reads Steam and GOG files directly from local storage and checks them before installation.
+
+## Install on Quest
+
+You need a supported PC copy of FlatOut 2, two Touch controllers and a locally built APK. The repository contains the port’s source code. Keep your generated code, APK and game files private.
+
+1. **Build and sideload the APK.** Follow the [Linux build guide](quest/README.md#build-on-linux) to create the Android app from your copy of the game and install it on Quest.
+2. **Copy the game to the headset.** Put one of the sources below in **Downloads**. Leave about **3.6 GB free** in addition to the source files.
+3. **Open FlatOut 2 VR.** Select **Choose folder** and open the folder containing `FlatOut2.exe`, then select **Use this folder**. For a ZIP or GOG installer, select **Choose BIN or ZIP** and pick the file.
+4. **Select Play in VR** once verification finishes. You can now delete the source copy from Downloads. Keep your original PC files.
+
+### Supported game files
+
+| Edition | What to copy to Quest |
+|---|---|
+| Steam · build `26563770` | The `steamapps/common/FlatOut 2` folder or a ZIP of it. The installer needs only `FlatOut2.exe`, `d3dx9_30.dll`, `filesystem`, `data.bfs` and `zoom_platform.bfs`. |
+| GOG · offline installer `1.0 (26697)` | Just `setup_flatout_2_1.0_(26697)-1.bin`. Quest extracts the game and the DirectX DLL from this file. The setup EXE can stay on your PC. |
+| GOG · installed game | A folder or ZIP containing `FlatOut2.exe`, `d3dx9_30.dll`, `filesystem`, `fo2a.bfs`, `fo2b.bfs` and `fo2c.bfs`. Include `patch` and `patch1.bfs` together if present. The installer can also extract the DLL from `__redist/DirectX/Apr2006_d3dx9_30_x86.cab`. |
+
+Use unmodified files from one edition. ZIPs must contain a single game folder and have no password. If verification fails, check the filenames in the error message against the table above.
+
+### Updates and saves
+
+For an APK update, install the new build over the existing app. **Back up your career before uninstalling.** The headset stores profiles in `Android/data/io.github.flatout2.quest/files/gamedata/Savegame/` and VR settings in `Android/data/io.github.flatout2.quest/files/vr-display.cfg`.
+
+To switch editions or reinstall, close the game and copy the new folder, ZIP or BIN into `Android/media/io.github.flatout2.quest/Import/`. Open FlatOut 2 VR, select the source and confirm the replacement. This folder also works if the system file picker is unavailable. Empty it after import to go straight into VR on subsequent launches.
+
+The installer verifies the new files before replacing the old ones. Cancelling a copy leaves the previous installation intact. Your Quest career and display settings stay in place. PC saves are skipped.
+
+## Touch controls
+
+Use the **left stick** to navigate menus, **A** to confirm and **B** to go back. Click the left stick to open the on-screen keyboard when creating a profile. Use **A** to type, **X** to erase, **Y** for Shift and **B** to close it. You can also navigate with a paired keyboard.
+
+| During a race | Touch control |
+|---|---|
+| Steer | Left stick |
+| Accelerate | Right trigger |
+| Brake or reverse | Left trigger |
+| Handbrake | B |
+| Nitro | Right grip |
+| Look back | Left grip |
+| Change camera | X |
+| Reset car | Y |
+| Shift up or down in manual mode | Right stick up or down |
+| Show player list | Click right stick |
+| Pause | Menu button on the left controller |
+
+To remap an action, open **Options → Configure Controls**. Select the action with **A**, release the controls, then press the new button or move the stick or trigger. The left menu button cancels the assignment.
+
+## VR display settings
+
+Open **Options → Game Options** from the main menu or **VR Display** from the pause menu. Both screens control the same settings. Move the left stick up or down to select a row and left or right to change it. Press **B** to save and return.
+
+| Headset | Default resolution per eye | Refresh rate | FPS counter |
+|---|---:|---:|---|
+| Quest 2 | 1832 × 1920 | 72 Hz | Off |
+| Quest 3 | 2064 × 2208 | 72 Hz | Off |
+
+Start at **72 Hz**. The refresh rate sets the display target. The optional FPS counter shows how many new frames the game actually renders each second. If a busy race feels uneven, lower the resolution one step and check the counter again. **Reset to Defaults** restores the settings above along with the game's other defaults.
+
+## Known limitations
+
+- The port skips video playback.
+- Higher refresh rates can introduce judder or visual artifacts. If this happens at 90 or 120 Hz, switch back to 72 Hz.
+
+For build instructions, renderer details, frame timing and diagnostic captures, see the [Quest developer guide](quest/README.md).
+
+## Credits
+
+**Bugbear Entertainment** created FlatOut 2, and **Empire Interactive** published it. Thanks to the original team for the handling, destructible tracks and spectacular crashes that make this game worth revisiting in VR.
+
+Special thanks to **[badcats72](https://github.com/badcats72)**, author of [FlatOut 2 for PortMaster](https://github.com/badcats72/flatout2-portmaster). Their work recompiling the PC game for ARM64 and translating Direct3D 9 to OpenGL ES made this standalone Quest port possible. The [original PortMaster README](https://github.com/badcats72/flatout2-portmaster/blob/a806cde5e42762fd3c9b836b2b988521303c7c2d/README.md) covers the Linux handheld version.
+
+The port also builds on the [NFSU2 recompilation runtime](https://github.com/manuelpllull/nfsu2-recompiled-r36s), [pcrecomp](https://github.com/sp00nznet/pcrecomp), MojoShader and OpenXR.
+
+## License
+
+The port’s source code is available under the [MIT license](LICENSE). See the [third-party notices](THIRD_PARTY_NOTICES.md) for dependency licenses. FlatOut 2 and its assets belong to their respective rights holders. This is an independent fan project.

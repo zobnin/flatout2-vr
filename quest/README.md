@@ -1,0 +1,132 @@
+# Building and debugging FlatOut 2 VR
+
+See the [project README](../README.md) for supported game files, headset installation, Touch controls and VR settings.
+
+## Build on Linux
+
+Install Git, curl, unzip, Python 3 with venv and pip, JDK 17, Android SDK platform 36, NDK 29.0.14206865, CMake 3.22.1 and platform-tools. Set `ANDROID_HOME` or put the SDK path in `quest/local.properties` as `sdk.dir=/path/to/sdk`. Run commands from the repository root.
+
+1. Copy the [files for your Steam or GOG edition](../README.md#supported-game-files) into `work/gamedata/`. Put `FlatOut2.exe` and the 32-bit `d3dx9_30.dll` directly in that directory. If you have the GOG 1.0 (26697) offline installer, keep its EXE and BIN together and extract the build inputs with innoextract and 7-Zip.
+
+   ```sh
+   innoextract -s -d work/gamedata -I FlatOut2.exe -I filesystem -I patch \
+     -I fo2a.bfs -I fo2b.bfs -I fo2c.bfs -I patch1.bfs \
+     -I __redist/DirectX/Apr2006_d3dx9_30_x86.cab "/path/to/setup_flatout_2_1.0_(26697).exe"
+   7z e -owork/gamedata work/gamedata/__redist/DirectX/Apr2006_d3dx9_30_x86.cab d3dx9_30.dll
+   ```
+
+2. Prepare the pinned pcrecomp and NFSU2 SDK sources, Python environment and Khronos OpenXR Android loader. Translate the game and D3DX into C. The translator checks the input versions by MD5. It accepts the GOG executable `40078c35de1366488d7c3dc761008cd4` or Steam executable `1f8cae2b47276ca134750ba438aa35ca` and the DLL `e415862612e65f10d7d888443ecd7594`.
+
+   ```sh
+   quest/tools/prepare.sh
+   work/venv/bin/python quest/tools/lift.py
+   ```
+
+   The translation step generates the executable profile and switch tables in `work/gen/` from your copy of the game. Keep the entire `work/` directory and the resulting APK private.
+
+3. Build the APK. For changes to the native runtime or renderer, repeat only this step and install the APK again. After changing the game executable, `quest/tools/hooks.txt` or the translation scripts, rerun `work/venv/bin/python quest/tools/lift.py` first.
+
+   ```sh
+   (cd quest && ./gradlew :app:assembleDebug)
+   ```
+
+4. Enable developer mode and authorize USB debugging. Select the Quest from `adb devices -l`. To install the APK and use the headset importer, run
+
+   ```sh
+   adb -s DEVICE_SERIAL install -r quest/app/build/outputs/apk/debug/app-debug.apk
+   ```
+
+   For [on-device import](../README.md#install-on-quest), open **FlatOut 2 VR** on the headset. To deploy directly from the build machine instead, the helper below installs the APK in place, copies the game files, checks SHA-256 hashes and starts the game.
+
+   ```sh
+   quest/tools/install.sh DEVICE_SERIAL
+   ```
+
+The helper leaves `gamedata/Savegame` alone. Use the [headset installer to switch editions](../README.md#updates-and-saves) so it can remove archives from the previous edition.
+
+## Display presets
+
+The main menu and pause menu share the same [VR display settings](../README.md#vr-display-settings). The headset applies changes when you leave the menu and saves them in `files/vr-display.cfg` alongside the game directory. Saved choices take precedence over device defaults. If the headset rejects a resolution or rate, the previous settings stay active. Look for `Saved VR settings` in `FO2VR`.
+
+| Per eye | Preset |
+|---|---|
+| 1280 × 960 | |
+| 1600 × 1200 | |
+| 1920 × 1440 | |
+| 2048 × 1536 | Fallback for unrecognized models |
+| 1832 × 1920 | Quest 2 default |
+| 2064 × 2208 | Quest 3 default |
+
+The two named presets match [Meta's physical display dimensions](https://developers.meta.com/vr/essentials/render-scale/). The refresh slider lists rates reported through [OpenXR](https://developers.meta.com/vr/documentation/native/android/mobile-display-refresh-rate/) up to 120 Hz, with 72 Hz as the default. The `Display active` log shows the headset's current rate. The game may deliver fewer frames per second. If the refresh extension is unavailable, the headset manages the rate.
+
+## Rendering and diagnostics
+
+### Stereo rendering
+
+Menus use a fixed 4:3 OpenXR quad two metres ahead. The GL thread draws directly into an OpenXR texture array at the selected per-eye resolution. The menu uses layer zero. During a race with valid tracking, GL_OVR_multiview2 draws both layers together with separate depth and stencil storage for each eye. If the device lacks the extension or a shader pair cannot link in multiview, the renderer draws each eye separately into the same array. The game keeps a logical 2048 × 1536 display. The renderer maps viewports and scissor rectangles to the selected swapchain dimensions and resizes the depth and stencil layers between frames. On startup the app updates the display mode in an existing `Savegame/device.cfg` so the game can retain its other graphics settings. A vertex shader transform uses each eye's predicted pose and asymmetric field of view. Offscreen targets remain shared. The compositor receives the pose associated with each rendered frame. Projection and HUD detection are heuristic and may produce missing geometry or misaligned effects. This build skips video playback.
+
+### Visibility and camera position
+
+For a single race viewport, the port rotates the game's camera before visibility tests and covers the combined eye fields of view with a six-degree margin on each edge. It builds the far culling plane directly from the camera position and direction. Both world visibility passes get a 12.5% distance margin without changing fog or the projection. The port restores the original camera after drawing the scene. The render thread receives the rotation alongside the draw commands and compensates for it in the per-eye projection. Head translation and eye separation stay in the shader. Menus and the HUD keep their own transforms. Look for `Using stable far plane for tracked scenery` under `FO2VR` when entering a race. Test visibility by turning left, right and back while stationary and watching for gaps and flicker on the track.
+
+The car and the camera use the same simulation tick. The driver view sits 35 cm farther back, 10 cm to the left and 10 cm lower than the original. All other views keep their positions. The game data on disk is unchanged. The sky dome uses the tracked frustum and an eye transform without translation. Sky geometry is clipped halfway between the depth planes with depth testing and writes disabled, so it can span the eye plane without competing with distant scenery.
+
+The original game hides the wheels when the camera-scaled distance exceeds 50. On Quest, distant cars keep their last visible tire mesh. Body detail, tire shadows and overall draw distance follow their existing rules.
+
+### Effects and textures
+
+Car resets, **Retry Race** fades and white flashes fill both eyes. The port marks each effect's draw batch on the render thread and maps its corners to the edges of each eye. The game controls colour, opacity and timing. The rest of the HUD stays at its usual depth. Look for `Full-eye viewport fade` under `FO2VR` the first time one of these effects runs in stereo.
+
+FlatOut builds spark strips on the CPU. For this batch the port projects every point along the physical trail with the current tracked view. The game's normal camera history is untouched. The translator also preserves the forward copy that repeats the final vertex pair of short sparks. The log reports `Using tracked sky projection` and `Using tracked camera for spark trails` when the respective paths first run.
+
+Fire and smoke use a separate batch of indexed quads. Each sprite faces the centre between the eyes and keeps the game's animated texture coordinates and colour. Its angular size is limited as the player passes through it. The `Tracked particle quads` log counts processed sprites and those limited near the viewer.
+
+The sky faces, light halos, indexed particles and HUD share a dynamic vertex buffer. During stereo rendering the GLES backend submits their 24-byte vertices and 16-bit indices directly from the render thread's CPU copies. This keeps later updates to the same GPU buffer from changing queued draws. Static track geometry keeps its original GPU buffers. To check for intermittent corruption, compare consecutive frames while driving past the fire rings in High Jump and looking up towards the sunset in Farmlands 3.
+
+The Quest renderer requests 8× anisotropic filtering for linearly filtered 2D textures with mipmaps, capped at the GPU's supported maximum. It leaves point-sampled textures, render targets and cube maps alone. The game controls source texture quality. The `FO2VR` log reports the selected level and reads back the first texture that uses it.
+
+### Frame pacing
+
+OpenXR lends one acquired image to the render thread at a time. The image carries its own predicted eye poses and display time. GPU fences protect the image across the two EGL contexts. The render thread returns the image at Present and waits for the next one. There is no full-screen copy on the presentation path. The headset can reuse the last released image while the game renders the next one. If OpenXR returns that image for drawing, the renderer reserves a different image before releasing the original unchanged. With only one image available, repeats are disabled during drawing.
+
+At 90 and 120 Hz, the XR thread tries to lend the next image before submitting the current one. It only does this if a different image is available immediately. If a frame misses its submission, the XR thread repeats the previous image with its original pose and can collect the late frame after submission. It reserves that frame for the next refresh before letting GL start another draw. The recovery window ends half a display period after the XR thread wakes.
+
+### Reading the logs
+
+The optional upper-left FPS counter measures new game images per second on the OpenXR display timeline. A stereo pair counts once. The first measurement starts on entering a race or a menu. Frame timing and logging continue when the counter is hidden. In `FO2VR`, `Pace stereo` reports new frames, repeated submissions, timeouts, the per-eye size and the active refresh rate. `Stereo draws` counts draws that used multiview and draws that required two passes. Check `VrApi` separately for compositor stalls.
+
+`Timing stereo` reports wall time on the render thread from taking an image to submitting the GL commands (`prepMs`), time waiting for an image (`glWaitMs`) and time a completed submission waited for collection (`readyMs`). GPU completion is asynchronous. `intervalMs` gives the shortest and longest intervals between new GL submissions. Timing restarts on the first fresh stereo image after a display mode change.
+
+`early` counts submissions with the next image already lent out and `recovered` counts late images collected after a repeat. `maxPoseLateMs` measures the difference between the display time and the pose target, including repeats. `maxCullDeg` measures the largest angular difference between the culling and rendering poses. `over6deg` counts differences above the visibility margin.
+
+### Frame traces
+
+The debug APK keeps the last 21,600 stereo submissions in memory. When the XR session stops, the app replaces `files/vr-frames.csv` with that session's samples. Each row includes the display timestamp, game frame number, timings, physics tick count, game camera position, head centre relative to the seated origin in metres and left-eye orientation. Repeats keep the game frame number and have `new=0`. A missing tracked scene has zero game coordinates and tick count. The trace stays on the headset until retrieved or overwritten.
+
+At submission, `shown_texture` identifies the displayed image and `render_texture` identifies the image lent to GL. A zero means no image is out. The two nonzero IDs should always differ.
+
+In `Timing stereo`, `noSky` counts fresh tracked frames with no sky draw calls. The CSV column `sky_draws` gives the number of sky draws per frame, counting a stereo pair once. These counters track submitted geometry. They cannot tell whether the GPU clipped it or how much of the sky was visible.
+
+```sh
+adb -s DEVICE_SERIAL pull /sdcard/Android/data/io.github.flatout2.quest/files/vr-frames.csv
+```
+
+### Running the renderer checks
+
+Run `quest/tests/run.sh` after preparation with a C++17 compiler, Mesa, EGL and GLES development headers installed. It checks projection math, tracked camera rotation and restoration, anisotropic filtering and sampler reset, shader translation, FPS accounting and shared image ownership, and renders a test shape through the shader on a headless GLES context. Check the headset separately with `adb -s DEVICE_SERIAL logcat -s FO2VR`. The log distinguishes OpenXR initialization, tracking, guest frames and transitions into stereo.
+
+### Early performance measurements
+
+Before enabling anisotropic filtering, direct rendering and multiview, three eight-car career runs on Quest 3 with GOG build 26697 produced the following measurements near the start of the race. Results vary by track and workload.
+
+| Per eye | Game frames/s | Distinct stereo pairs/s picked up by the XR thread |
+|---|---:|---:|
+| 1280 × 960 | 72.0 | 68.9 over 55 s |
+| 1600 × 1200 | 72.0 | 65.5 over 60 s |
+| 1920 × 1440 | 72.0 | 66.1 over 65 s |
+
+These counters measure different stages. Use `NFSU2` log lines containing `Guest D3D9 frame=` for the game and `FO2VR` lines containing `Guest frame` for the XR thread.
+
+### Capturing a frame
+
+In a debug build, create `capture.request` inside the app's external `files` directory to capture the next sampled game frame. The app writes `capture.rgba` in top-to-bottom RGBA8 order, one eye wide in menus or two eyes wide in a race, at the selected resolution. The capture excludes the separate FPS layer and system UI.

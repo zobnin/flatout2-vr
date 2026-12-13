@@ -1,0 +1,31 @@
+--- a/tools/lift/lift32.py
++++ b/tools/lift/lift32.py
+@@ -1685,12 +1685,23 @@
+         # compare never ran (so _fpu_cmp kept its last value) and its two pops
+         # never happened, leaking two x87 slots per call. The Movies has 3,244
+         # of them; its audio code read every position/length ratio as 1.0.
+-        elif m in ('fcomip', 'fucomip', 'fcompp', 'fucompp'):
++        elif m in ('fcomi', 'fucomi', 'fcompi', 'fucompi', 'fcomip', 'fucomip'):
++            src = self._fmt_fpu_src(ops)
++            lines.append(f"_flag_a = simd_comi_eflags(_st[0], {src}); _flag_b = 0; _cf = _flag_a & 1u; {comment}")
++            if 'p' in m:
++                lines.append("fp_pop();")
++            self._flag_state = ('eflags', '_flag_a, _flag_b')
++            self._flag_seq += 1
++
++        elif m.startswith('fcmov'):
++            branch = {'e': 'je', 'ne': 'jne', 'b': 'jb', 'nb': 'jae',
++                      'be': 'jbe', 'nbe': 'ja', 'u': 'jp', 'nu': 'jnp'}[m[5:]]
++            i = ops[-1].reg - X86_REG_ST0
++            lines.append(f"if ({self._make_condition(branch)}) {{ _st[0] = _st[{i}]; g_st_i64[0] = g_st_i64[{i}]; }} {comment}")
++
++        elif m in ('fcompp', 'fucompp'):
+             lines.append(f"_fpu_cmp = FPU_CMP(_st[0], _st[1]); {comment}")
+-            if m in ('fcompp', 'fucompp'):
+-                lines.append(f"fp_pop(); fp_pop();")
+-            else:
+-                lines.append(f"fp_pop();")
++            lines.append("fp_pop(); fp_pop();")
+             lines.append("_flag_a = (uint32_t)_fpu_cmp; _flag_b = 0;")
+             self._flag_state = ('fcom', '_fpu_cmp')
+             self._flag_seq += 1

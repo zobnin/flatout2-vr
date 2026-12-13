@@ -1,0 +1,38 @@
+<ScrollView xmlns:android="http://schemas.android.com/apk/res/android"
+    android:layout_width="match_parent" android:layout_height="match_parent"
+    android:fillViewport="true" android:background="#111923">
+    <LinearLayout android:layout_width="match_parent" android:layout_height="wrap_content"
+        android:orientation="vertical" android:gravity="center_vertical"
+        android:paddingHorizontal="36dp" android:paddingVertical="20dp">
+        <TextView style="@style/ImportText" android:text="FLATOUT 2   /   VR"
+            android:textStyle="bold|italic" android:textSize="23sp"
+            android:letterSpacing="0.06" android:textColor="#FFAD39" />
+        <TextView android:id="@+id/title" style="@style/ImportText"
+            android:textStyle="bold" android:textSize="28sp" android:textColor="#FFFFFF" />
+        <TextView android:id="@+id/message" style="@style/ImportText" android:accessibilityLiveRegion="polite" />
+        <ProgressBar android:id="@+id/progress" style="?android:attr/progressBarStyleHorizontal"
+            android:layout_width="match_parent" android:layout_height="16dp"
+            android:layout_marginBottom="14dp" android:progressTint="#FFAD39" android:max="100" />
+        <Button android:id="@+id/cancel" style="@style/ImportButton" android:text="@string/cancel" />
+        <Button android:id="@+id/play" style="@style/ImportButton.Primary" android:layout_marginBottom="16dp" android:text="@string/play" />
+        <LinearLayout android:id="@+id/choices" android:layout_width="match_parent"
+            android:layout_height="wrap_content" android:orientation="vertical">
+            <TextView style="@style/ImportText" android:text="@string/instructions" />
+            <LinearLayout android:layout_width="match_parent" android:layout_height="wrap_content"
+                android:orientation="horizontal" android:baselineAligned="false">
+                <Button android:id="@+id/file" style="@style/ImportButton.Primary" android:text="@string/choose_file"
+                    android:layout_width="0dp" android:layout_weight="1" />
+                <Button android:id="@+id/folder" style="@style/ImportButton" android:text="@string/choose_folder"
+                    android:layout_width="0dp" android:layout_weight="1" />
+            </LinearLayout>
+            <TextView android:id="@+id/space" style="@style/ImportText"
+                android:layout_marginTop="10dp" android:textColor="#ACBBD0" />
+            <TextView android:id="@+id/inbox" style="@style/ImportText"
+                android:text="@string/inbox" android:textStyle="bold"/>
+            <LinearLayout android:id="@+id/files" android:orientation="vertical"
+                android:layout_width="match_parent" android:layout_height="wrap_content"/>
+            <TextView android:id="@+id/hint" style="@style/ImportText" android:layout_marginTop="8dp"
+                android:textSize="14sp" android:textColor="#ACBBD0" />
+        </LinearLayout>
+    </LinearLayout>
+</ScrollView>
