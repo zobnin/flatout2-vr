@@ -1937,14 +1937,17 @@ extern "C" void recomp_hook(uint32_t va){
     }
     if (va == 0x004A71B6) { registerQuestOptions(); return; }
     if (va == 0x00550044) { selectTouchController(); return; }
-    if (va == 0x0055E662) {
-        // Only the game's pad defaults routine comes here. Existing saved
-        // remaps go through LoadActionMap and bypass this initialization.
-        if (read32(g_ebx) == touchVtable) {
-            for (const auto& binding : quest::touch::defaults)
-                std::memcpy(ptr(g_ebx + actionMap + binding.action * sizeof binding, sizeof binding),
-                            &binding, sizeof binding);
+    if (va == 0x0055E662 || va == 0x005532EB) {
+        if (read32(g_ebx) != touchVtable) return;
+        quest::touch::ActionMap map;
+        auto* data = ptr(g_ebx + actionMap, sizeof map);
+        std::memcpy(map.data(), data, sizeof map);
+        if (va == 0x0055E662) {
+            for (const auto& binding : quest::touch::defaults) map[binding.action] = binding;
+        } else if (!quest::touch::repairLookBack(map)) {
+            return;
         }
+        std::memcpy(data, map.data(), sizeof map);
         return;
     }
     if (va == 0x004AE58F) { touchBindingName(); return; }

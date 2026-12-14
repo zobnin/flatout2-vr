@@ -58,7 +58,7 @@ Use the **left stick** to navigate menus, **A** to confirm and **B** to go back.
 | Brake or reverse | Left trigger |
 | Handbrake | B |
 | Nitro | Right grip |
-| Look back | Left grip |
+| Look back | Hold the left grip |
 | Change camera | X |
 | Reset car | Y |
 | Shift up or down in manual mode | Right stick up or down |

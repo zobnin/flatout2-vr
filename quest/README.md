@@ -117,9 +117,11 @@ In `Timing stereo`, `noSky` counts fresh tracked frames with no sky draw calls. 
 adb -s DEVICE_SERIAL pull /sdcard/Android/data/io.github.flatout2.quest/files/vr-frames.csv
 ```
 
-### Running the renderer checks
+### Running the native checks
 
-Run `quest/tests/run.sh` after preparation with a C++17 compiler, Mesa, EGL and GLES development headers installed. It checks projection math, tracked camera rotation and restoration, anisotropic filtering and sampler reset, shader translation, FPS accounting and shared image ownership, and renders a test shape through the shader on a headless GLES context. Check the headset separately with `adb -s DEVICE_SERIAL logcat -s FO2VR`. The log distinguishes OpenXR initialization, tracking, guest frames and transitions into stereo.
+Run `quest/tests/run.sh` after preparation with a C++17 compiler, Mesa, EGL and GLES development headers installed. The Touch test checks the default look-back binding and the repair of older control maps. On load, the port moves the left grip from unused action 2 to Reverse Camera (action 4) only if both entries still match the old defaults. Custom bindings stay in place.
+
+The renderer tests check projection math, tracked camera rotation and restoration, anisotropic filtering and sampler reset, shader translation, FPS accounting and shared image ownership. They also render a test shape through the shader on a headless GLES context. Check the headset separately with `adb -s DEVICE_SERIAL logcat -s FO2VR`. The log distinguishes OpenXR initialization, tracking, guest frames and transitions into stereo.
 
 ### Early performance measurements
 
