@@ -1510,34 +1510,6 @@ extern "C" int fo2_video_available(void);      // native/fo2_video.c
 extern "C" void fo2_video_close(uint32_t player);
 static uint32_t fo2ModeWidth=0,fo2ModeHeight=0;   // the adapter mode being filtered (recomp_hook, 0x5B06FA / 0x5B0716)
 extern "C" { uint32_t g_recomp_skip_function=0; } // a skippable function returns at once after its hook (config/skippable.txt)
-// A fourth chase camera, closer and higher than camera 1 of the same car (FO2_CAM4=0 disables). 0x524260 feeds Lua a
-// script 512 bytes at a time; at 0x524276 eax is the count just read and esi the buffer. A car's camera.ini starts with
-// "Cameras=" and has five cameras (the other camera files have another count); at its end this text is read as more of
-// the file. Only the language itself is used: the game does not open every Lua library.
-static void fo2CameraScriptRead(){
-    static const bool on=[]{const char* e=std::getenv("FO2_CAM4");return !e||e[0]!='0';}();
-    if(!on)return;
-    static const char text[]=
-        "\nlocal n=0 while Cameras[n+1] do n=n+1 end\n"
-        "if n==5 then\n"
-        "local a=Cameras[1] local p=a.PositionFrames[1].Offset local t=a.TargetFrames[1].Offset\n"
-        "Cameras[6]=Cameras[5] Cameras[5]=Cameras[4]\n"
-        "Cameras[4]={AnimationType=a.AnimationType,PositionType=a.PositionType,TargetType=a.TargetType,ZoomType=a.ZoomType,"
-        "TrackerType=a.TrackerType,NearClipping=a.NearClipping,FarClipping=a.FarClipping,MinDisplayTime=a.MinDisplayTime,"
-        "MaxDisplayTime=a.MaxDisplayTime,LodLevel=a.LodLevel,"
-        "PositionFrames={[1]={Offset={p[1],p[2]+0.30,p[3]*0.96}}},"
-        "TargetFrames={[1]={Offset={t[1],t[2]+0.35,t[3]}}},ZoomFrames=a.ZoomFrames,TrackerData=a.TrackerData}\n"
-        "end\n";
-    static uint32_t file=0;static size_t done=0;
-    const uint32_t buffer=g_esi;
-    if(g_eax>=8){if(std::memcmp(ptr(buffer,8),"Cameras=",8)==0){file=buffer;done=0;}return;}
-    if(g_eax||buffer!=file)return;
-    const size_t left=sizeof text-1-done,count=std::min<size_t>(left,0x200);
-    if(!count){file=0;return;}
-    std::memcpy(ptr(buffer,uint32_t(count)),text+done,count);
-    done+=count;g_eax=uint32_t(count);
-    static bool told=false;if(!told){told=true;std::printf("[FO2] camera 4 added to the cars' camera files\n");}
-}
 constexpr uint32_t openSpySelectPC = 4607880, openSpySelectZoom = 4607881;
 constexpr char openSpyPC[] = "flatout2pc", openSpyZoom[] = "flatout2zp";
 static_assert(sizeof openSpyPC == sizeof openSpyZoom);
@@ -2102,7 +2074,6 @@ extern "C" void recomp_hook(uint32_t va){
     }
     else if(va==0x0041A7F0u)fo2EngineSoundGuard();
     else if(va==0x004C8320u)fo2_video_close(g_esi);   // the player (esi) closes its streams
-    else if(va==0x00524276u)fo2CameraScriptRead();
     else if(va==0x00524294u)fo2MenuScriptRead();
     else if(va==0x004622DAu)fo2SelectOpenSpyCatalog();
     else if(va==0x005021D8u||va==0x00502185u)fo2TransferOpenSpyChecksum(va==0x00502185u);

@@ -24,7 +24,7 @@ Install Git, curl, unzip, Python 3 with venv and pip, JDK 17, Android SDK platfo
 
    The translation step generates the executable profile and switch tables in `work/gen/` from your copy of the game. Keep your local `work/` directory private. It contains your game files and generated code.
 
-3. Build the APK. For changes to the native runtime or renderer, repeat only this step and install the APK again. After changing the game executable, `quest/tools/hooks.txt` or the translation scripts, rerun `work/venv/bin/python quest/tools/lift.py` first.
+3. Build the APK. For changes to the native runtime or renderer, repeat only this step and install the APK again. After changing the game executable, `config/hooks.txt`, `quest/tools/hooks.txt` or the translation scripts, rerun `work/venv/bin/python quest/tools/lift.py` first.
 
    ```sh
    (cd quest && ./gradlew :app:assembleDebug)
@@ -85,7 +85,7 @@ The port samples the local driver's straight-ahead pose to locate the eyes relat
 
 FlatOut 2 normally hides the driver, steering wheel and windows in the interior view. The Quest port temporarily shows the driver and wheel, keeps the glass hidden and shrinks the driver's head into the collar for the cockpit draw. It interpolates the four arm bones between adjacent frames of the game's steering animation. The original pose, visibility flags and camera are restored after drawing. Steering input, physics and game files are unchanged.
 
-On the headset, switch views with **X** while turning, steer slowly through the centre and check both locks. Lean forward and look back to check for head geometry. Check the outside view again after a crash and a reset.
+On the headset, press **X** to cycle through the five original views in order — two chase views, bumper, hood and cockpit. Switch views while turning, steer slowly through the centre and check both locks. Lean forward and look back to check for head geometry. Check the outside view again after a crash and a reset.
 
 ### Effects and textures
 

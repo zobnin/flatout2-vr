@@ -6,7 +6,6 @@
 0x005B06FA the adapter mode list refuses modes under 512x384: a smaller mode passes the two compares (480x320 on the RG351P)
 0x005B0716 after those compares: the mode's real size is put back
 0x004C8F00 the AVI player opens a file: the Zoom logo (data/video/nvidia.avi in that release) is not played (FO2_SKIP_LOGO)
-0x00524276 the Lua chunk reader, after a read: a car's camera.ini gets an extra camera appended (FO2_CAM4)
 0x00524294 the Lua chunk reader, after the checksum callback: add the two OpenSpy choices to the multiplayer menu
 0x004622DA GetPaletteColor: handle the multiplayer menu's OpenSpy catalog selection before the palette lookup
 0x005021D8 GameSpy instance deletion: preserve both data checksum buffers before they are freed
