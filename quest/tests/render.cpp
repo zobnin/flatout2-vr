@@ -3,6 +3,7 @@
 #include "vertex.h"
 #include "visibility.h"
 #include "cockpit.h"
+#include "dashboard.h"
 #include "anisotropy.h"
 #include "handoff.h"
 #include "fps.h"
@@ -270,6 +271,52 @@ static void testCarClip(std::string vs, std::string fs) {
     std::cout << "GLES hood and cabin clipping, translucent effects, both eyes and leaning passed\n";
 }
 
+static void testDashboard(std::string vs, const std::string& fs) {
+    using namespace quest::dashboard;
+    addEyeTransform(vs, false, true);
+    const auto program = linkProgram(vs, fs);
+    glUseProgram(program);
+    const Band band{0, -9.14f*rad, .65f, false}; // gauges centred at eye height
+    const auto a = band.angles(Gauges);
+    glUniform2f(glGetUniformLocation(program, "fo2BandScale"), a[0], a[1]);
+    glUniform3f(glGetUniformLocation(program, "fo2View"), a[2], a[3], band.radius);
+    glUniform4f(glGetUniformLocation(program, "colour"), 1, 1, 1, 1);
+    const GLfloat quad[] = {.42f,-1,0,1, 1,-1,0,1, .42f,-.29f,0,1, 1,-.29f,0,1};
+    glVertexAttribPointer(0, 4, GL_FLOAT, GL_FALSE, 0, quad);
+    glEnable(GL_DEPTH_TEST);
+    glDepthFunc(GL_LEQUAL);
+    const float f = std::atan(1.f);
+    auto draw = [&](float lean, float yaw, float occluder, bool visible) {
+        glClearDepthf(1.f - nearPlane/occluder);
+        glClear(GL_COLOR_BUFFER_BIT | GL_DEPTH_BUFFER_BIT);
+        for (int eye : {0, 1}) {
+            glViewport(eye*256, 0, 256, 256);
+            const float x = lean + (eye ? .032f : -.032f);
+            XrPosef pose{{0,std::sin(yaw/2),0,std::cos(yaw/2)}, {x,0,0}};
+            auto m = projection(pose, {-f,f,f,-f}, {});
+            glUniformMatrix4fv(glGetUniformLocation(program, "fo2Eye"), 1, GL_FALSE, m.data());
+            glDrawArrays(GL_TRIANGLE_STRIP, 0, 4);
+            uint8_t row[256*4];
+            glReadPixels(eye*256, 128, 256, 1, GL_RGBA, GL_UNSIGNED_BYTE, row);
+            unsigned pixels = 0, sum = 0;
+            for (unsigned i = 0; i < 256; ++i)
+                if (row[i*4]) { ++pixels; sum += i; }
+            if (!visible) { assert(!pixels); continue; }
+            float angle = std::atan2(band.radius*std::sin(-.75f*rad)-x, band.radius*std::cos(-.75f*rad));
+            assert(pixels > 16 && std::abs(float(sum)/pixels - (127.5f + 128*std::tan(angle+yaw))) < 1.5f);
+        }
+    };
+    draw(0,0,.45f,false); // wheel
+    draw(0,0,.65f,true);  // surface of the dash
+    draw(.1f,.3f,1,true); // turn and lean
+    draw(0,3.14f,1,false);
+    glDisable(GL_DEPTH_TEST);
+    glClearDepthf(1);
+    glDeleteProgram(program);
+    assert(glGetError() == GL_NO_ERROR);
+    std::cout << "GLES dashboard depth, stereo disparity, head movement and occlusion passed\n";
+}
+
 static void testViewportFade(GLuint program) {
     // Inset the left and top edges by a pixel to expose any uncovered seam.
     const GLfloat quad[] = {-.992f,-1,0,1, 1,-1,0,1, -.992f,.992f,0,1, 1,.992f,0,1};
@@ -307,7 +354,7 @@ static void testViewportFade(GLuint program) {
                         assert(std::abs(pixels[i + channel] - expected) <= 1.f);
             }
         }
-        // The next ordinary HUD quad must still occupy just the dashboard.
+        // The next ordinary HUD quad must still occupy just the flat panel.
         drawQuad(false, 0, 1, 0);
         for (int eye : {0, 1}) {
             const auto* row = pixels.data() + (128 * 512 + eye * 256) * 4;
@@ -327,6 +374,8 @@ int main() {
                       EGL_PBUFFER_BIT,
                       EGL_RED_SIZE,
                       8,
+                      EGL_DEPTH_SIZE,
+                      24,
                       EGL_NONE};
     EGLConfig config{};
     EGLint count;
@@ -344,6 +393,7 @@ int main() {
                      "void main(){gl_FragColor=colour;}";
     glEnableVertexAttribArray(0);
     testCarClip(vs, fs);
+    testDashboard(vs, fs);
     addEyeTransform(vs);
     assert(vs.find("fo2CarClip") == std::string::npos);
     auto program = linkProgram(vs, fs);

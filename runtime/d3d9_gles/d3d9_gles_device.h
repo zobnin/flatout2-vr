@@ -2,6 +2,7 @@
 
 #ifdef FO2_QUEST
 #include "bridge.h"
+#include "dashboard.h"
 #endif
 #include "d3d9_gles.h"
 #include "d3d9_gles_state.h"
@@ -237,6 +238,7 @@ private:
     bool m_loggedAnisotropy = false;
     float m_tanX = 0.93f, m_tanY = 0.70f;
     bool m_hud = false;
+    quest::dashboard::Card m_spriteCard = quest::dashboard::Panel;
 #endif
     // instanceLayout: id of the instanced vertex-shader variant to use (0 = the normal one); *instancingUnavailable
     // is set when that variant cannot be made (nothing is drawn then: the caller draws the instances one by one).

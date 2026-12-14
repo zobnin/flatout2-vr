@@ -75,6 +75,8 @@ For a short vibration in both Touch controllers when your car takes a hit, open 
 
 Open **Options → Game Options** from the main menu or **VR Display** from the pause menu. Both screens control the same settings. Move the left stick up or down to select a row and left or right to change it. Press **B** to save and return.
 
+In the cockpit, the speedometer and nitro gauge sit on the dashboard behind the steering wheel. Your position is on the left. The lap counter, map and rival information are on the right. The instruments stay in the car when you turn your head. Other views keep the floating HUD.
+
 Set **Race HUD** to **Off** to hide the gauges, map and position in any camera view, even on the starting grid. The countdown, pause menu and results stay visible. The setting carries over to the next session. **FPS Counter** works independently.
 
 **Cockpit Glass** shows the car's windows with light reflections, tint and crash damage. Turn it off to hide the glass from the driver's seat. Other cameras and rival cars keep their usual windows.
@@ -99,7 +101,7 @@ For build instructions, renderer details, frame timing and diagnostic captures, 
 
 Special thanks to **[badcats72](https://github.com/badcats72)**, author of [FlatOut 2 for PortMaster](https://github.com/badcats72/flatout2-portmaster). Their work recompiling the PC game for ARM64 and translating Direct3D 9 to OpenGL ES made this standalone Quest port possible. The [original PortMaster README](https://github.com/badcats72/flatout2-portmaster/blob/a806cde5e42762fd3c9b836b2b988521303c7c2d/README.md) covers the Linux handheld version.
 
-Thanks to **[Ivan Filatov (Saikava)](https://github.com/Saikava/flatout2-vr)** for the PC VR mod's cockpit research, eye placement, steering animation smoothing and window rendering.
+Thanks to **[Ivan Filatov (Saikava)](https://github.com/Saikava/flatout2-vr)** for the PC VR mod's cockpit research, eye placement, dashboard layout, steering animation smoothing and window rendering.
 
 The port also builds on the [NFSU2 recompilation runtime](https://github.com/manuelpllull/nfsu2-recompiled-r36s), [pcrecomp](https://github.com/sp00nznet/pcrecomp), MojoShader and OpenXR.
 

@@ -9,6 +9,7 @@
 #ifdef FO2_QUEST
 #include "visibility.h"
 #include "cockpit.h"
+#include "dashboard_fit.h"
 #include "particles.h"
 #include "display.h"
 #include "haptics.h"
@@ -1906,12 +1907,35 @@ extern "C" void recomp_hook(uint32_t va){
     if (va == 0x00477EDF) {
         // ESI is the player being drawn. Null only the register tested by
         // the HUD wrapper, leaving the player's HUD object and updates intact.
-        if (g_eax && !quest::displayMenu.showRaceHud() && fo2InRace()) {
+        if (g_eax && fo2InRace()) {
             const auto flow = read32(0x008E8410);
             if (flow && read32(flow + 0x458) == 2 &&
-                quest::raceHudPhase(read32(flow + 0x91C), read32(g_esi + 0x378) != 0))
-                g_eax = 0;
+                quest::raceHudPhase(read32(flow + 0x91C), read32(g_esi + 0x378) != 0)) {
+                if (!quest::displayMenu.showRaceHud()) {
+                    g_eax = 0;
+                } else if (cockpit.dashboardReady(g_esi, read32(flow + 0x4AC) == 3)) {
+                    cockpit.drawingHud = true;
+                    quest::dashboard::queue(quest::dashboard::Pass::Instruments, &cockpit.dash);
+                }
+            }
         }
+        return;
+    }
+    if (va == 0x004C7119 || va == 0x004C711F) {
+        using namespace quest::dashboard;
+        if (cockpit.drawingHud) queue(va == 0x004C7119 ? Pass::MapMesh : Pass::Instruments);
+        return;
+    }
+    if (va == 0x004793F0) {
+        // End2D has now flushed the last text and sprites. Only a visible
+        // instrument pass can own the later nitro and crash particles.
+        cockpit.hudParticles = std::exchange(cockpit.drawingHud, false);
+        if (cockpit.hudParticles) quest::dashboard::queue(quest::dashboard::Pass::Off);
+        return;
+    }
+    if (va == 0x004C4448 || va == 0x004C4D69) {
+        using namespace quest::dashboard;
+        if (cockpit.hudParticles) queue(va == 0x004C4448 ? Pass::Particles : Pass::Off);
         return;
     }
     if (va == 0x0057CA2F) {
@@ -2121,6 +2145,7 @@ extern "C" void recomp_hook(uint32_t va){
             const auto* eye = cockpit.position(camera, inside);
             if(camera && edit.begin(ptr(camera,0x108),view,eye)){
                 view.sample.gamePosition={edit.seat[12],edit.seat[13],edit.seat[14]};
+                cockpit.setDashboardView(edit.seat);
                 cockpit.setClipVolumes(camera, view);
                 quest::queueScene(view);
                 static thread_local bool reported=false;

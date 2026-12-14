@@ -7,6 +7,7 @@
 #include "d3d9_gles_device.h"
 #ifdef FO2_QUEST
 #include "anisotropy.h"
+#include "dashboard_fit.h"
 #include "visibility.h"
 #endif
 bool fo2InRace();   // guest_runtime.cpp: FlatOut 2 is in a race
@@ -3779,9 +3780,19 @@ void IDirect3DDevice9GLES::applyRenderStates() {
         glCullFace(cull == D3DCULL_CW ? GL_FRONT : GL_BACK);
     }
 
-    const bool depth = !sky && m_rs[D3DRS_ZENABLE] != D3DZB_FALSE && m_currentDepthBuffer != nullptr;
+    bool depth = !sky && m_rs[D3DRS_ZENABLE] != D3DZB_FALSE && m_currentDepthBuffer != nullptr;
+    auto compare = convertCompareFunc(static_cast<D3DCMPFUNC>(m_rs[D3DRS_ZFUNC]));
+#ifdef FO2_QUEST
+    if (m_currentProgram->bandScaleLoc != -1) {
+        // Test the cabin's depth in both eyes. Keep the game's blending
+        // order for overlapping text, needles and translucent sprites.
+        depth = true;
+        compare = GL_LEQUAL;
+        writeDepth = false;
+    }
+#endif
     if (depth) glEnable(GL_DEPTH_TEST); else glDisable(GL_DEPTH_TEST);
-    glDepthFunc(convertCompareFunc(static_cast<D3DCMPFUNC>(m_rs[D3DRS_ZFUNC])));
+    glDepthFunc(compare);
     glDepthMask(writeDepth ? GL_TRUE : GL_FALSE);
 
     float bias, slope;
@@ -3922,7 +3933,7 @@ bool IDirect3DDevice9GLES::prepareDraw(const void* upData, UINT upStride, INT ba
     // ---- vertex stage ----
     // D3D9: pre-transformed vertices (XYZRHW / POSITIONT) bypass the vertex shader.
     const bool programmableVS = m_boundVS && !hasPositionT;
-    uint32_t clipKey = 0;
+    uint32_t clipKey = 0, dashboardKey = 0;
 #ifdef FO2_QUEST
     if (m_camera.stereo && !m_rtFlip) {
         bool perspective = false;
@@ -3939,6 +3950,11 @@ bool IDirect3DDevice9GLES::prepareDraw(const void* upData, UINT upStride, INT ba
             perspective = true;
         }
         m_hud = screen || (!perspective && !m_rs[D3DRS_ZENABLE]);
+        if (!quest::viewportFade && (m_spriteCard != quest::dashboard::Panel ||
+            quest::dashboard::pass == quest::dashboard::Pass::MapMesh)) {
+            m_hud = true;
+            dashboardKey = kDashboardBit;
+        }
         if (quest::carClipEnabled(m_hud)) clipKey = kCarClipBit;
     }
 #endif
@@ -3970,7 +3986,7 @@ bool IDirect3DDevice9GLES::prepareDraw(const void* upData, UINT upStride, INT ba
             vsVar = m_boundVS->getVariant(bgraMask | clipKey | (instanceLayout << 16) | kInstancedVariantBit);
             if (!vsVar || vsVar->attributes.size() >= static_cast<size_t>(m_maxAttribs)) { if (instancingUnavailable) *instancingUnavailable = true; return false; }
         } else {
-            vsVar = m_boundVS->getVariant(bgraMask | clipKey);
+            vsVar = m_boundVS->getVariant(bgraMask | clipKey | dashboardKey);
         }
         if (!vsVar) return false;
         vsHandle = vsVar->glShader;
@@ -3989,7 +4005,7 @@ bool IDirect3DDevice9GLES::prepareDraw(const void* upData, UINT upStride, INT ba
             }
         }
         if (!hasPositionT && m_rs[D3DRS_LIGHTING]) noteUnimplemented("fixed-function lighting (D3DRS_LIGHTING)");
-        vsHandle = m_pipelineManager.getFFPVertexShader(key | clipKey);
+        vsHandle = m_pipelineManager.getFFPVertexShader(key | clipKey | dashboardKey);
     }
 
     // ---- fog (D3D9 fixed-function fog after the pixel shader) ----
@@ -4494,7 +4510,17 @@ template<class Draw> inline void IDirect3DDevice9GLES::drawViews(Draw draw) {
                 __android_log_print(ANDROID_LOG_INFO, "FO2VR", "Full-eye viewport fade");
             }
         }
-        if (uniforms.updateView(x, y, mode)) glUniform3f(program.viewLoc, x, y, mode);
+        quest::Matrix dashboardEyes[2];
+        if (program.bandScaleLoc != -1) {
+            using namespace quest::dashboard;
+            const auto card = pass == Pass::MapMesh ? Map : m_spriteCard;
+            const auto a = view.band.angles(card);
+            glUniform2f(program.bandScaleLoc, a[0], a[1]);
+            glUniform3f(program.viewLoc, a[2], a[3], view.band.radius);
+            for (int i = 0; i < 2; ++i)
+                dashboardEyes[i] = quest::relativeEye(m_camera.eye[i], view.rotation);
+            eyes = dashboardEyes;
+        } else if (uniforms.updateView(x, y, mode)) glUniform3f(program.viewLoc, x, y, mode);
         if (!quest::viewportFade && (program.multiview || program.carClipLoc != -1) &&
             uniforms.updateEyes(m_eyeRevision, tracked, program.carClipLoc != -1 ? scene.clip : quest::CarClip::Off)) {
             // Both m_sceneEye and Camera::eye are tightly packed pairs of matrices.
@@ -4594,9 +4620,11 @@ static void drawStats(IDirect3DDevice9GLES* d, const float* c, const D3DVERTEXEL
 // DrawIndexedPrimitiveUP. Both arrays are consumed before the call returns
 // and the game's stream and index bindings stay intact.
 bool IDirect3DDevice9GLES::drawQuestStream(D3DPRIMITIVETYPE type, INT base, UINT start, UINT prims) {
+    using namespace quest::dashboard;
     const auto& stream = m_streams[0];
+    const bool sprites = pass == Pass::Instruments || pass == Pass::Particles;
     if (!m_camera.stereo || m_rtFlip || !stream.buffer || stream.stride != 24 ||
-        !stream.buffer->lazyStorage() || base < 0 || m_boundIB->getFormat() != D3DFMT_INDEX16)
+        (!sprites && !stream.buffer->lazyStorage()) || base < 0 || m_boundIB->getFormat() != D3DFMT_INDEX16)
         return false;
 
     for (const auto& e : currentElements()) {
@@ -4622,12 +4650,19 @@ bool IDirect3DDevice9GLES::drawQuestStream(D3DPRIMITIVETYPE type, INT base, UINT
     const uint64_t offset = stream.offset + uint64_t(base) * stream.stride;
     if (offset + (last + 1) * stream.stride > stream.buffer->cpuLength()) return false;
 
-    if (!prepareDraw(stream.buffer->cpuData() + offset, stream.stride, 0) || expNoDraw() == 1) return true;
-    glBindBuffer(GL_ELEMENT_ARRAY_BUFFER, 0);
-    {
+    const auto* vertices = stream.buffer->cpuData() + offset;
+    auto submit = [&](Card card, unsigned first, unsigned length) {
+        m_spriteCard = card;
+        if (!prepareDraw(vertices, stream.stride, 0) || expNoDraw() == 1) return;
+        glBindBuffer(GL_ELEMENT_ARRAY_BUFFER, 0);
         DrawTimer timer;
-        drawViews([&] { glDrawElements(convertPrimitiveType(type), count, GL_UNSIGNED_SHORT, indices); });
-    }
+        drawViews([&] { glDrawElements(convertPrimitiveType(type), length, GL_UNSIGNED_SHORT, indices + first); });
+    };
+    if (sprites && type == D3DPT_TRIANGLELIST && start == 0 && count % 6 == 0 && last + 1 == unsigned(count/6)*4)
+        drawSprites(view.band, pass == Pass::Particles, vertices, count/6, submit);
+    else
+        submit(Panel, 0, count);
+    m_spriteCard = Panel;
     checkGLError("drawQuestStream", __LINE__);
     return true;
 }
@@ -4811,6 +4846,17 @@ STDMETHODIMP IDirect3DDevice9GLES::DrawIndexedPrimitiveUP(D3DPRIMITIVETYPE Primi
 }
 
 }  // namespace d3d9_gles
+
+#ifdef FO2_QUEST
+void glesProbeBody(quest::dashboard::Probe& probe, const quest::dashboard::Batch& batch,
+                   IDirect3DVertexBuffer9* vertices, IDirect3DIndexBuffer9* indices) {
+    const auto* vb = static_cast<d3d9_gles::IDirect3DVertexBuffer9GLES*>(vertices);
+    const auto* ib = static_cast<d3d9_gles::IDirect3DIndexBuffer9GLES*>(indices);
+    if (ib->getFormat() == D3DFMT_INDEX16)
+        probe.mesh(batch, vb->cpuData(), vb->cpuLength(),
+                   reinterpret_cast<const uint16_t*>(ib->getData()), ib->getLength()/2);
+}
+#endif
 
 void requestD3D9Screenshot() { d3d9_gles::g_screenshotRequest = true; }
 

@@ -12,6 +12,7 @@ struct QuestCockpit {
     static constexpr uint32_t ragdollDefinition = ragdoll + 0x14;
     static constexpr uint32_t firstSegmentBone = 0x2140, firstSegmentCentre = 0x2C + 0x30;
     static constexpr uint32_t driverNode = ragdoll + 0x30, wheelNode = 0x32F0;
+    static constexpr uint32_t bodyNode = 0x1980, nodeMatrix = 0x80, nodeOrigin = nodeMatrix + 0x30;
     static constexpr uint32_t pose = ragdoll + 0x50;
     static constexpr uint32_t headPose = pose + quest::cockpit::headBone * sizeof(Matrix);
     static constexpr uint32_t flags = 0x10, hidden = 2;
@@ -23,6 +24,8 @@ struct QuestCockpit {
     }
 
     bool selected{}, inCockpit{};
+    quest::dashboard::View dash{};
+    bool drawingHud{}, hudParticles{};
     uint32_t car{}, segments{};
     Point headCentre{};
     quest::cockpit::Seat seat;
@@ -39,6 +42,7 @@ struct QuestCockpit {
 
     void reset() {
         inCockpit = false;
+        dash = {};
         car = segments = 0;
         seat = {};
         weight = 0;
@@ -56,6 +60,8 @@ struct QuestCockpit {
         // The renderer receives the camera at +20 in the view that
         // follows player +14. Don't move replays or the ejection camera.
         inCockpit = false;
+        dash.rotation = {};
+        hudParticles = false;
         if (!inside || !camera) return nullptr;
         const uint32_t player = read32(localCount) == 1 ? read32(localPlayer) : 0;
         if (!player || read32(camera - 0xC) != player) return nullptr;
@@ -68,6 +74,52 @@ struct QuestCockpit {
         inCockpit = true;
         eye = seat.eye(load<Matrix>(car + carMatrix), load<Point>(car + seatLocation));
         return &eye;
+    }
+
+    // Remember the view before headset rotation. The player HUD follows
+    // the scene, after the game camera and the driver's pose are restored.
+    void setDashboardView(const Matrix& camera) {
+        if (inCockpit)
+            dash.rotation = quest::dashboard::carToSeat(load<Matrix>(car + carMatrix), camera);
+    }
+
+    void fitDashboard(const Matrix& basis, Point origin) {
+        const auto body = read32(car + bodyNode);
+        const auto model = body ? read32(body + 0xF0) : 0;
+        if (!model) return;
+        const auto begin = read32(model + 0x30), end = read32(model + 0x34);
+        if (!begin || end <= begin || end - begin > 64*4 || (end - begin) % 4) return;
+        std::vector<quest::dashboard::Batch> batches;
+        for (auto p = begin; p < end; p += 4) {
+            const auto b = read32(p);
+            if (!b) continue;
+            const auto type = read32(b + 0x14), vb = read32(b + 0x24), ib = read32(b + 0x28);
+            if (!vb || !ib || (type != 4 && type != 5)) continue;
+            batches.push_back({read32(vb + 0x24), read32(ib + 0x1C), read32(b + 0x10),
+                               load<uint16_t>(b + 0x1E), load<uint16_t>(b + 0x20),
+                               load<uint16_t>(b + 0x18), load<uint16_t>(b + 0x22),
+                               load<uint16_t>(b + 0x1C), type == 5});
+        }
+        if (batches.empty()) return;
+        quest::dashboard::Probe probe(dash.band, basis, load<Matrix>(body + nodeMatrix), origin);
+        quest::dashboard::fit(probe, batches.data(), batches.size());
+        dash.band.radius = probe.radius;
+    }
+
+    bool dashboardReady(uint32_t player, bool arena) {
+        if (!inCockpit || !dash.rotation[15] || !seat.calibrated || !player || player != read32(localPlayer) ||
+            read32(player + playerCar) != car || read32(car + ejected)) return false;
+        if (dash.band.radius && dash.band.arena == arena) return true;
+        const auto wheel = read32(car + wheelNode);
+        if (!wheel) return false;
+        const auto basis = load<Matrix>(car + carMatrix);
+        const Point origin{eye.x, eye.y, eye.z};
+        dash.band = quest::dashboard::fromWheel(basis, origin, load<Point>(wheel + nodeOrigin), arena);
+        if (!dash.band.radius) return false;
+        fitDashboard(basis, origin);
+        NFS_RUNTIME_LOG(ANDROID_LOG_INFO, "FO2VR", "Cockpit HUD %s radius %.3f m, wheel %.3f %.3f rad",
+                        arena ? "derby" : "race", dash.band.radius, dash.band.azimuth, dash.band.elevation);
+        return true;
     }
 
     void setClipVolumes(uint32_t camera, quest::SceneView& view) const {

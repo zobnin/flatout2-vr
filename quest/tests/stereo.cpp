@@ -1,5 +1,6 @@
 #include "stereo.h"
 #include "vertex.h"
+#include "dashboard.h"
 #include <cassert>
 #include <iostream>
 
@@ -13,7 +14,58 @@ static auto project(const Matrix& m, float x, float y, float z) {
         out[i] /= out[3];
     return out;
 }
+static void testInstruments() {
+    using namespace quest::dashboard;
+    Band band{0, -.4f, .68f, false};
+    for (bool arena : {false, true}) {
+        band.arena = arena;
+        for (auto card : {Gauges, Position, Lap, Map, Rival}) {
+            const auto& instrument = band.layout()[card];
+            const auto& s = instrument.source;
+            const auto a = band.angles(card);
+            assert(near(a[2]+a[0]*(2*s.left-1), instrument.left*rad));
+            assert(near(a[2]+a[0]*(2*s.right-1), instrument.right*rad));
+            assert(near(a[3]+a[1]*(1-2*s.top), band.elevation+instrument.top*rad));
+            assert(near(a[3]+a[1]*(1-2*s.bottom), band.elevation+instrument.bottom*rad));
+        }
+        assert(band.classify({.43f,.3f,.57f,.52f}, false) == Panel); // countdown
+        assert(band.classify({.03f,.80f,.18f,.91f}, false) == Rival);
+        assert(band.classify({.70f,.55f,.85f,.8f}, true) == Gauges);
+        assert(band.classify({.25f,.70f,.40f,.9f}, true) == Rival);
+        assert(band.classify({.25f,.20f,.40f,.3f}, true) == Panel);
+    }
+    assert(band.classify({.03f,.42f,.35f,.9f}, false) == Map);
+    assert(band.classify({.62f,.78f,.98f,.97f}, false) == Gauges);
+    band.arena = false;
+    // Mixed texture batch. Two glyphs of the same word stay together.
+    float sprites[6][4][6]{};
+    const Rect boxes[] = {{.03f,0,.1f,.1f}, {.11f,0,.2f,.1f}, {.7f,0,.9f,.1f},
+                          {.01f,.58f,.22f,.84f}, {.75f,.7f,1,1}, {.43f,.3f,.57f,.52f}};
+    for (unsigned i = 0; i < 6; ++i)
+        for (unsigned k = 0; k < 4; ++k) {
+            sprites[i][k][0] = (k & 1 ? boxes[i].right : boxes[i].left) * width;
+            sprites[i][k][1] = (k & 2 ? boxes[i].bottom : boxes[i].top) * height;
+        }
+    unsigned draws = 0, indices = 0;
+    const Card expected[] = {Position, Lap, Map, Gauges, Panel};
+    drawSprites(band, false, reinterpret_cast<const uint8_t*>(sprites), 6,
+                [&](Card c, unsigned start, unsigned n) {
+        assert(draws < 5 && c == expected[draws] && start == indices && n == (draws ? 6 : 12));
+        ++draws;
+        indices += n;
+    });
+    assert(draws == 5 && indices == 36);
+    // A second map icon crosses into the rival area at the lower edge.
+    for (auto& v : sprites[4]) { v[0] = .1f*width; v[1] = .8f*height; }
+    drawSprites(band, false, reinterpret_cast<const uint8_t*>(sprites+3), 2,
+                [&](Card c, unsigned start, unsigned n) {
+        assert(c == Map && start == 0 && n == 12);
+        ++draws;
+    });
+    assert(draws == 6);
+}
 int main() {
+    testInstruments();
     ViewUniforms world, other;
     assert(world.updateView(1, 1, 1) && world.updateEyes(1, true));
     assert(!world.updateView(1, 1, 1) && !world.updateEyes(1, true));

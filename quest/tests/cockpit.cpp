@@ -1,8 +1,23 @@
 #include "cockpit.h"
+#include "dashboard_fit.h"
 #include "visibility.h"
 #include <cassert>
 #include <iostream>
 #include <vector>
+
+static unsigned fits{};
+void quest::dashboard::fit(Probe& probe, const Batch* batches, size_t count) {
+    assert(count == 1 && batches->vb == 1 && batches->ib == 2);
+    // The wheel is in front of a flat dashboard 62 cm from the eye.
+    const Point vertices[] = {{}, {-.8f,-1,.62f}, {1,-1,.62f}, {0,1,.62f}};
+    const uint16_t indices[] = {9, 1,2,3};
+    const auto* bytes = reinterpret_cast<const uint8_t*>(vertices);
+    probe.mesh(*batches, bytes, sizeof vertices - 1, indices, 4);
+    probe.mesh(*batches, bytes, sizeof vertices, indices, 3);
+    assert(probe.radius == .732f);
+    probe.mesh(*batches, bytes, sizeof vertices, indices, 4);
+    ++fits;
+}
 
 namespace {
 // A small guest address space lets the test run the same adapter as the
@@ -165,6 +180,44 @@ void testView() {
     edit.restore();
     assert(C::load<quest::Matrix>(camera + 0x80) == identity);
     assert(!std::memcmp(ptr(camera + 0xf0, sizeof frustum), frustum, sizeof frustum));
+
+    // The camera was left-facing. The dashboard must rotate with the car.
+    cockpit.setDashboardView(edit.seat);
+    assert(!cockpit.dashboardReady(player, false)); // no wheel transform yet
+    store(wheel + 0xB0, C::Point{eye->x+.45f,eye->y-.20f,eye->z});
+    constexpr uint32_t body=0x30000, model=0x31000, list=0x32000, batch=0x33000;
+    write32(car + 0x1980, body);
+    auto mesh = basis;
+    mesh[12] = eye->x;
+    mesh[13] = eye->y;
+    mesh[14] = eye->z;
+    store(body + 0x80, mesh);
+    write32(body + 0xF0, model);
+    write32(model + 0x30, list);
+    write32(model + 0x34, list+4);
+    write32(list, batch);
+    write32(batch + 0x10, 12);
+    write32(batch + 0x14, 4);
+    write32(batch + 0x18, 3);
+    write32(batch + 0x1c, 3);
+    write32(batch + 0x20, 0x10001);
+    write32(batch + 0x24, 0x34000);
+    write32(batch + 0x28, 0x35000);
+    write32(0x34024, 1);
+    write32(0x3501C, 2);
+    assert(!cockpit.dashboardReady(player+4, false));
+    assert(cockpit.dashboardReady(player, false) && fits == 1);
+    const auto& band = cockpit.dash.band;
+    closeTo(band.azimuth, 0);
+    closeTo(band.elevation, std::atan2(-.2f,.45f));
+    assert(band.radius >= .60f && band.radius < .64f);
+    closeTo(cockpit.dash.rotation[8], -1);
+    cockpit.setDashboardView(basis);
+    assert(cockpit.dash.rotation == identity);
+    assert(cockpit.dashboardReady(player, false) && fits == 1);
+    assert(cockpit.dashboardReady(player, true) && band.arena && fits == 2);
+    assert(!cockpit.position(camera, false) && !cockpit.dashboardReady(player, true));
+    assert(cockpit.position(camera, true) && !cockpit.dashboardReady(player, true));
 }
 
 void testDraw() {
@@ -258,6 +311,7 @@ void testWindows() {
     cockpit.restore();
     write32(car + C::ejected, 1);
     assert(!cockpit.position(camera, true));
+    assert(!cockpit.dash.band.radius && !cockpit.dashboardReady(player, false));
     quest::SceneView view;
     view.viewToCabin = view.viewToBody = identity;
     cockpit.setClipVolumes(camera, view);

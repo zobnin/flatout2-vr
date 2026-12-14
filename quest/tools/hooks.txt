@@ -23,6 +23,13 @@
 0x00431421 keep the last tire mesh at distance
 # EAX holds the player's HUD pointer just before the game's null check.
 0x00477EDF skip player instruments on the grid and during driving when Race HUD is off
+# The last sprites can stay queued until End2D. The map mesh is a separate
+# draw, and the nitro and crash particles have their own later 2D pass.
+0x004793F0 finish the player HUD after End2D
+0x004C7119 begin the map mesh
+0x004C711F end the map mesh
+0x004C4448 begin the nonempty HUD particle pass
+0x004C4D69 end HUD particles after End2D
 # Race transitions (including Retry Race) and car resets each flush a single fade quad.
 0x0045FE81 before flushing the screen fade
 0x0045FE8C after flushing the screen fade

@@ -67,8 +67,24 @@ struct ViewUniforms {
 
 // Apply the eye transform after MojoShader has finished writing clip coordinates.
 // Preserve every other output, including fog and material texture coordinates.
-inline void addEyeTransform(std::string& src, bool clipCar = false) {
+inline void addEyeTransform(std::string& src, bool clipCar = false, bool dashboard = false) {
     src.insert(src.find("void main()"), "uniform highp mat4 fo2Eye;\nuniform highp vec3 fo2View;\n");
+    if (dashboard) {
+        // Only instrument shaders need the curved surface. fo2View holds
+        // the angular origin and the radius in metres. Use the original
+        // screen position, including any animation the game has applied.
+        src.insert(src.find("void main()"), "uniform highp vec2 fo2BandScale;\n");
+        src.insert(src.rfind('}'), R"(
+    highp vec2 angle = fo2View.xy + fo2BandScale * (gl_Position.xy / gl_Position.w);
+    highp vec3 direction = vec3(sin(angle.x) * cos(angle.y), sin(angle.y), -cos(angle.x) * cos(angle.y));
+    gl_Position = fo2Eye * vec4(fo2View.z * direction, 1.0);
+    // Bias the depth 15 mm towards the eye without changing disparity.
+    // The wheel and hands still occlude the dashboard.
+    if (gl_Position.w > 0.015)
+        gl_Position.z = gl_Position.w + (gl_Position.z - gl_Position.w) * gl_Position.w / (gl_Position.w - 0.015);
+)");
+        return;
+    }
     if (clipCar) {
         // Use the same view-space position as the eye transform, with D3D's +Z.
         src.insert(src.find("void main()"), "uniform highp mat4 fo2CarClip;\nvarying highp vec3 fo2CarClipPos;\n");
@@ -86,7 +102,7 @@ inline void addEyeTransform(std::string& src, bool clipCar = false) {
             // Depth testing and writes are off for this background pass.
             if (sky) gl_Position.z = 0.0;
         } else {
-            // Screen vertices use a dashboard plane. Keep their original depth.
+            // The ordinary HUD uses a flat panel. Keep its original depth.
             vec4 hud = fo2Eye * vec4(gl_Position.xy * vec2(0.96, 0.72),
                                      -2.0 * gl_Position.w, gl_Position.w);
             hud.z = gl_Position.z * (hud.w / gl_Position.w);

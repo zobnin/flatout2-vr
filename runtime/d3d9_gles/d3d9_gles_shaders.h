@@ -63,10 +63,12 @@ constexpr uint32_t kInstancedVariantBit = 1u << 31;
 // Reserve the same variant bit in both stages. Other draws keep their
 // original vertex uniforms and can still write depth early without discard.
 constexpr uint32_t kCarClipBit = 1u << 30;
+constexpr uint32_t kDashboardBit = 1u << 29; // Vertex stage only.
 #else
 constexpr uint32_t kCarClipBit = 0;
+constexpr uint32_t kDashboardBit = 0;
 #endif
-constexpr uint32_t kInstanceLayoutMask = ~(kInstancedVariantBit | kCarClipBit) >> 16;
+constexpr uint32_t kInstanceLayoutMask = ~(kInstancedVariantBit | kCarClipBit | kDashboardBit) >> 16;
 constexpr int kMaxInstancesPerDraw = 64;
 constexpr int kMaxInstanceRegisters = 16;
 // GL_MAX_VERTEX_UNIFORM_VECTORS (set when instancing starts). An instanced variant's nfs_inst array takes what the
@@ -625,7 +627,7 @@ private:
         }
 
 #ifdef FO2_QUEST
-        if (m_type == GL_VERTEX_SHADER) quest::addEyeTransform(src, key & kCarClipBit);
+        if (m_type == GL_VERTEX_SHADER) quest::addEyeTransform(src, key & kCarClipBit, key & kDashboardBit);
         else if (key & kCarClipBit) quest::addCarClip(src);
 #endif
         v.source = src;
@@ -702,7 +704,7 @@ inline std::string ffpVertexSource(uint32_t key) {
     s += (key & kFFPVS_RHW) ? "    v_fog = a_specular.w;\n" : "    v_fog = 1.0;\n";
     s += "    v_tc0 = a_tc0; v_tc1 = a_tc1; v_tc2 = a_tc2; v_tc3 = a_tc3;\n}\n";
 #ifdef FO2_QUEST
-    quest::addEyeTransform(s, key & kCarClipBit);
+    quest::addEyeTransform(s, key & kCarClipBit, key & kDashboardBit);
 #endif
     return s;
 }
@@ -868,7 +870,7 @@ struct LinkedProgram {
     GLint vsFloatLoc = -1, vsIntLoc = -1, vsBoolLoc = -1;
     GLint psFloatLoc = -1, psIntLoc = -1, psBoolLoc = -1;
 #ifdef FO2_QUEST
-    GLint eyeLoc = -1, viewLoc = -1, carClipLoc = -1;
+    GLint eyeLoc = -1, viewLoc = -1, carClipLoc = -1, bandScaleLoc = -1;
     bool multiview = false;
     quest::ViewUniforms viewUniforms;
 #endif
@@ -1083,6 +1085,7 @@ public:
         lp.eyeLoc = glGetUniformLocation(prog, multiview ? "fo2Eyes[0]" : "fo2Eye");
         lp.viewLoc = glGetUniformLocation(prog, "fo2View");
         lp.carClipLoc = glGetUniformLocation(prog, "fo2CarClip");
+        lp.bandScaleLoc = glGetUniformLocation(prog, "fo2BandScale");
 #endif
         lp.vpFlipLoc = glGetUniformLocation(prog, "vpFlip");
         lp.alphaTestLoc = glGetUniformLocation(prog, "u_alphaTest");

@@ -23,13 +23,16 @@
 #include <pthread.h>
 #ifdef FO2_QUEST
 #include "visibility.h"
+#include "dashboard_fit.h"
+void glesProbeBody(quest::dashboard::Probe&, const quest::dashboard::Batch&,
+                   IDirect3DVertexBuffer9*, IDirect3DIndexBuffer9*);
 #endif
 extern "C" void d3d9NoteGameThread();
 
 namespace rt {
 enum Op:uint16_t {OpDevice,OpAddRef,OpRelease,OpStateBlock,OpSync,OpFunction,OpRefDelta,OpBufferUpdate,OpTexUpload,OpInstancedDraw,OpSurfaceUpload
 #ifdef FO2_QUEST
-    ,OpSceneView,OpViewportFade,OpCarClip,OpCockpitGlass
+    ,OpSceneView,OpViewportFade,OpCarClip,OpCockpitGlass,OpDashboard
 #endif
 };
 struct SyncSlot {uint32_t token=0;const uint32_t* args=nullptr;uint32_t count=0;uint32_t result=0;std::exception_ptr error;std::function<void()> fn;std::atomic<bool> done{false};};
@@ -304,6 +307,10 @@ void exec(const Cmd& c){
     case OpViewportFade:quest::viewportFade=c.a[0]!=0;break;
     case OpCarClip:quest::renderScene.clip=static_cast<quest::CarClip>(c.a[0]);break;
     case OpCockpitGlass:quest::renderScene.glass=static_cast<quest::CockpitGlass>(c.a[0]);break;
+    case OpDashboard:
+        if(c.p0)std::memcpy(&quest::dashboard::view,c.p0,sizeof(quest::dashboard::view));
+        quest::dashboard::pass=static_cast<quest::dashboard::Pass>(c.a[0]);
+        break;
 #endif
     case OpDevice:execDevice(c);break;
     case OpAddRef:static_cast<IUnknown*>(c.obj)->AddRef();break;
@@ -1214,6 +1221,30 @@ void quest::queueCockpitGlass(CockpitGlass glass){
     cmd.op=rt::OpCockpitGlass;
     cmd.a[0]=static_cast<uint32_t>(glass);
     rt::push(cmd);
+}
+void quest::dashboard::queue(Pass next,const View* start){
+    if(!rt::enabled){
+        if(start)view=*start;
+        pass=next;
+        return;
+    }
+    rt::Cmd cmd{};
+    cmd.op=rt::OpDashboard;
+    cmd.a[0]=static_cast<uint32_t>(next);
+    if(start)cmd.p0=rt::copyData(start,sizeof *start);
+    rt::push(cmd);
+}
+void quest::dashboard::fit(Probe& probe,const Batch* batches,size_t count){
+    // One visit per car, after queued buffer uploads. Use the existing
+    // CPU copies on their owning thread, without locking GPU storage.
+    rt::runOnRenderThread([&]{
+        for(size_t i=0;i<count;++i){
+            const auto& b=batches[i];
+            auto* vb=nativeObject<IDirect3DVertexBuffer9>(b.vb);
+            auto* ib=nativeObject<IDirect3DIndexBuffer9>(b.ib);
+            if(vb&&ib)glesProbeBody(probe,b,vb,ib);
+        }
+    });
 }
 #endif
 // Native D3DX effect engine (src/runtime/fx_cache.c): a device method call (args[0] = the device handle),
