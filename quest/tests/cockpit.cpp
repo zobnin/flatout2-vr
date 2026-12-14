@@ -1,0 +1,176 @@
+#include "cockpit.h"
+#include "visibility.h"
+#include <cassert>
+#include <iostream>
+#include <vector>
+
+namespace {
+// A small guest address space lets the test run the same adapter as the
+// Quest build, including the flags and palette touched during a draw.
+unsigned char ram[0x700000];
+void* ptr(uint32_t address, size_t size) {
+    assert(address && address + size <= sizeof ram);
+    return ram + address;
+}
+template<class T> void store(uint32_t address, const T& value) {
+    std::memcpy(ptr(address, sizeof value), &value, sizeof value);
+}
+void write32(uint32_t address, uint32_t value) { store(address, value); }
+uint32_t read32(uint32_t address) {
+    uint32_t value;
+    std::memcpy(&value, ptr(address, sizeof value), sizeof value);
+    return value;
+}
+void callGuest(uint32_t fn, const std::vector<uint32_t>& args);
+#define NFS_RUNTIME_LOG(...) ((void)0)
+#include "../../runtime/guest/quest_cockpit.inc"
+#undef NFS_RUNTIME_LOG
+
+using C = QuestCockpit;
+constexpr uint32_t player = 0x1000, car = 0x2000, driver = 0x8000, wheel = 0x9000;
+constexpr uint32_t head = 0xa000, camera = 0xb000, active = 0xc000, args = 0xd000, anim = 0xe000;
+constexpr quest::Matrix identity{1,0,0,0, 0,1,0,0, 0,0,1,0, 0,0,0,1};
+void closeTo(float a, float b) { assert(std::abs(a - b) < .0001f); }
+unsigned samples{};
+unsigned calibrations{};
+void callGuest(uint32_t fn, const std::vector<uint32_t>& params) {
+    assert(fn == 0x57ADA0 && params.size() == 4 && params[0] == anim &&
+           params[1] == driver && params[3] == car + C::pose);
+    float t;
+    std::memcpy(&t, &params[2], sizeof t);
+    if (t == .5f) {
+        ++calibrations;
+        return;
+    }
+    closeTo(t, .375f);
+    C::Arms arms;
+    arms.fill({0,1,0,0, -1,0,0,0, 0,0,1,0, 2,4,6,1});
+    store(car + C::headPose + sizeof(quest::Matrix), arms);
+    ++samples;
+}
+
+void testView() {
+    write32(C::localPlayer, player);
+    write32(camera - 0xc, player);
+    write32(player + C::playerCar, car);
+    write32(car + C::driverNode, driver);
+    write32(car + C::wheelNode, wheel);
+    write32(driver + 0x118, car + C::pose);
+    write32(car + C::ragdoll, head);
+    write32(active, 0x673ff8);
+    cockpit.selectView(2, active);
+    assert(!cockpit.selected);
+    write32(active + 0x24, 1);
+    cockpit.selectView(1, active);
+    assert(!cockpit.selected && !cockpit.position(camera, false));
+    write32(active + 0x24, 0);
+    cockpit.selectView(1, active);
+    assert(cockpit.selected);
+    assert(!cockpit.position(camera, true)); // stale player slot after leaving a race
+    write32(C::localCount, 1);
+    write32(camera - 0xc, player + 4);
+    assert(!cockpit.position(camera, true));
+    write32(camera - 0xc, player);
+
+    // Car facing +X. Seat is 40 cm left and 20 cm forward.
+    const quest::Matrix basis{0,0,-1,0, 0,1,0,0, 1,0,0,0, 10,2,5,1};
+    store(car + C::carMatrix, basis);
+    store(car + C::seatLocation, C::Point{-.4f,0,.2f});
+    store(head + 0x30, C::Point{0,.65f,0});
+    auto eye = cockpit.position(camera, true);
+    assert(eye && !cockpit.seat.calibrated);
+    closeTo(eye->x, 10.19f);
+    closeTo(eye->y, 2.6f);
+    auto pose = basis;
+    pose[12] += .1f;
+    pose[14] += .4f;
+    store(car + C::headPose, pose);
+    write32(anim, 11);
+    write32(anim + 8, 401);
+    write32(anim + 0x14, 100);
+    write32(anim + 0x18, 5);
+    write32(args, anim);
+    write32(args + 4, driver);
+    store(args + 8, 1.f);
+    write32(args + 12, car + C::pose);
+    cockpit.sampleArms(car + C::ragdoll, args);
+    eye = cockpit.position(camera, true);
+    assert(cockpit.seat.calibrated && calibrations == 1);
+    closeTo(eye->x, 10.215f);
+    closeTo(eye->y, 2.62f);
+    closeTo(eye->z, 5.4f);
+    pose[13] += .08f;
+    store(car + C::headPose, pose);
+    assert(!cockpit.position(camera, false));
+    cockpit.sampleArms(car + C::ragdoll, args);
+    assert(calibrations == 1);
+    closeTo(cockpit.position(camera, true)->y, 2.62f);
+
+    quest::CameraEdit edit;
+    quest::SceneView view;
+    view.rotation = identity;
+    view.tanX = 1.5f;
+    view.tanY = 1;
+    store(camera + 0x80, identity);
+    const float frustum[]{-.3f,.3f,-.2f,.2f,.3f,1000};
+    store(camera + 0xf0, frustum);
+    assert(edit.begin(ptr(camera, 0x108), view, eye));
+    closeTo(C::load<float>(camera + 0xb0), eye->x);
+    closeTo(C::load<float>(camera + 0x100), quest::nearPlane);
+    closeTo(C::load<float>(camera + 0xf4), 1.5f*quest::nearPlane);
+    edit.restore();
+    assert(C::load<quest::Matrix>(camera + 0x80) == identity);
+    assert(!std::memcmp(ptr(camera + 0xf0, sizeof frustum), frustum, sizeof frustum));
+}
+
+void testDraw() {
+    using quest::cockpit::adjacent;
+    assert(!adjacent(.2f, 0, 1, 100).weight && !adjacent(.5f, 10, 0, 1).weight);
+    assert(!adjacent(0, 16000, 160, 101).weight && !adjacent(1, 16000, 160, 101).weight);
+    assert(!adjacent(.9999f, 16000, 160, 101).weight);
+    closeTo(adjacent(.5f, 16000, 160, 101).weight, .996875f);
+    store(args + 8, .125f);
+    cockpit.sampleArms(car + 4 + C::ragdoll, args);
+    assert(!samples);
+    cockpit.sampleArms(car + C::ragdoll, args);
+    assert(samples == 1);
+    C::Arms current;
+    current.fill(identity); // the game's own sample follows the hook
+    store(car + C::headPose + sizeof(quest::Matrix), current);
+    const auto saved = C::load<C::UpperBody>(car + C::headPose);
+    write32(driver + C::flags, 0x203);
+    write32(wheel + C::flags, 0x12);
+    cockpit.show(car + 4);
+    assert(read32(driver + C::flags) == 0x203);
+    cockpit.show(car);
+    assert(read32(driver + C::flags) == 0x201 && read32(wheel + C::flags) == 0x10);
+    const auto draw = C::load<C::UpperBody>(car + C::headPose);
+    closeTo(draw.head[8], .01f);
+    for (const auto& arm : draw.arms) {
+        closeTo(arm[0], std::sqrt(.5f));
+        closeTo(arm[1], std::sqrt(.5f));
+        closeTo(arm[12], 1);
+        closeTo(arm[14], 3);
+    }
+    write32(driver + C::flags, 0x211);
+    cockpit.restore();
+    assert(read32(driver + C::flags) == 0x213 && read32(wheel + C::flags) == 0x12);
+    assert(!std::memcmp(ptr(car + C::headPose, sizeof saved), &saved, sizeof saved));
+    write32(car + C::wheelNode, 0);
+    cockpit.show(car);
+    assert(read32(driver + C::flags) == 0x211 && !cockpit.wheelFlags);
+    cockpit.restore();
+    write32(car + C::wheelNode, wheel);
+    write32(car + C::ejected, 1);
+    assert(!cockpit.position(camera, true));
+    cockpit.show(car);
+    assert(read32(driver + C::flags) == 0x213 && read32(wheel + C::flags) == 0x12);
+    assert(!cockpit.seat.calibrated && !cockpit.weight);
+}
+} // namespace
+
+int main() {
+    testView();
+    testDraw();
+    std::cout << "Cockpit view, driver animation and draw restoration passed\n";
+}

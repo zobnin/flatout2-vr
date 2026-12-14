@@ -1,0 +1,142 @@
+// FlatOut 2 guest addresses and offsets. See Saikava/flatout2-vr's game.h
+// and render.cpp (Ivan Filatov, MIT) and THIRD_PARTY_NOTICES.md.
+struct QuestCockpit {
+    using Point = quest::cockpit::Point;
+    using Matrix = quest::Matrix;
+    using Arms = quest::cockpit::Arms;
+    static constexpr uint32_t localCount = 0x006B21D8, localPlayer = 0x006B21F8, playerCar = 0x33C;
+    static constexpr uint32_t carMatrix = 0x1B0, seatLocation = 0x1C78;
+    static constexpr uint32_t ragdoll = 0x2A90, ejected = ragdoll + 0x20;
+    static constexpr uint32_t driverNode = ragdoll + 0x30, wheelNode = 0x32F0;
+    static constexpr uint32_t pose = ragdoll + 0x50;
+    static constexpr uint32_t headPose = pose + quest::cockpit::headBone * sizeof(Matrix);
+    static constexpr uint32_t flags = 0x10, hidden = 2;
+
+    template<class T> static T load(uint32_t address) {
+        T value;
+        std::memcpy(&value, ptr(address, sizeof value), sizeof value);
+        return value;
+    }
+
+    bool selected{}, inCockpit{};
+    uint32_t car{}, head{};
+    quest::cockpit::Seat seat;
+    XrVector3f eye{};
+    Arms nextArms{};
+    float weight{};
+
+    // 4C9E5C has just queried the active race camera. Its virtual method
+    // 4CDE20 returns LodLevel (+24), the same mode used by SetCarView.
+    void selectView(uint32_t count, uint32_t active) {
+        selected = count == 1 && active && read32(active) == 0x00673FF8 &&
+                   read32(active + 0x24) == 0;
+    }
+
+    void reset() {
+        inCockpit = false;
+        car = head = 0;
+        seat = {};
+        weight = 0;
+    }
+
+    void track(uint32_t current) {
+        const uint32_t segment = read32(current + ragdoll);
+        if (car == current && head == segment) return;
+        reset();
+        car = current;
+        head = segment;
+    }
+
+    const XrVector3f* position(uint32_t camera, bool inside) {
+        // The renderer receives the camera at +20 in the view that
+        // follows player +14. Don't move replays or the ejection camera.
+        inCockpit = false;
+        if (!inside || !camera) return nullptr;
+        const uint32_t player = read32(localCount) == 1 ? read32(localPlayer) : 0;
+        if (!player || read32(camera - 0xC) != player) return nullptr;
+        const uint32_t current = read32(player + playerCar);
+        if (!current || read32(current + ejected)) {
+            reset();
+            return nullptr;
+        }
+        track(current);
+        inCockpit = true;
+        eye = seat.eye(load<Matrix>(car + carMatrix), load<Point>(car + seatLocation));
+        return &eye;
+    }
+
+    // PoseDriver passes (animation, driver, normalized steering, matrices)
+    // with EDX=0. Sample the next frame first, so the original call leaves
+    // the skeleton and the animation's internal state exactly as usual.
+    void sampleArms(uint32_t rag, uint32_t args) {
+        const uint32_t player = read32(localCount) == 1 ? read32(localPlayer) : 0;
+        if (!player || rag <= ragdoll || read32(player + playerCar) != rag - ragdoll) return;
+        track(rag - ragdoll);
+        weight = 0;
+        if (!head || (!inCockpit && seat.calibrated)) return;
+        const uint32_t anim = read32(args), node = read32(args + 4), out = read32(args + 12);
+        if (!anim || !node || out != car + pose || read32(anim) != quest::cockpit::boneCount ||
+            read32(anim + 4) != 0 || read32(car + ejected)) return;
+        const auto samplePose = [&](float t) {
+            uint32_t time;
+            std::memcpy(&time, &t, sizeof time);
+            callGuest(0x0057ADA0, {anim, node, time, out});
+        };
+        // The animated head leans several centimetres at full lock. Use
+        // the straight-ahead pose even when switching cameras mid-turn.
+        if (!seat.calibrated) {
+            samplePose(.5f);
+            seat.calibrate(load<Matrix>(car + carMatrix), load<Point>(car + seatLocation),
+                           load<Matrix>(car + headPose), load<Point>(head + 0x30));
+            if (seat.calibrated)
+                NFS_RUNTIME_LOG(ANDROID_LOG_INFO, "FO2VR", "Cockpit eye from seat %.3f %.3f %.3f",
+                                seat.offset[0], seat.offset[1], seat.offset[2]);
+        }
+        if (!inCockpit) return;
+        const auto sample = quest::cockpit::adjacent(load<float>(args + 8), read32(anim + 8),
+                                                      read32(anim + 0x14), read32(anim + 0x18));
+        if (!sample.weight) return;
+        samplePose(sample.time);
+        nextArms = load<Arms>(car + headPose + sizeof(Matrix));
+        weight = sample.weight;
+    }
+
+    // Save only the visibility bit we change. SetCarView caches its mode,
+    // so it may do nothing on the next frame. Never change glass materials.
+    uint32_t driverFlags{}, wheelFlags{}, bones{};
+    struct UpperBody { Matrix head; Arms arms; } saved{};
+    static_assert(sizeof(UpperBody) == (quest::cockpit::boneCount - quest::cockpit::headBone) * sizeof(Matrix));
+
+    static uint32_t reveal(uint32_t node) {
+        if (!node) return 0;
+        const auto before = read32(node + flags);
+        if (!(before & hidden)) return 0;
+        write32(node + flags, before & ~hidden);
+        return node + flags;
+    }
+
+    void show(uint32_t current) {
+        if (!inCockpit || current != car || driverFlags || wheelFlags || bones || read32(car + ejected)) return;
+        wheelFlags = reveal(read32(car + wheelNode));
+        const uint32_t driver = read32(car + driverNode);
+        if (!driver || !head || !seat.calibrated || read32(driver + 0x118) != car + pose) return;
+        driverFlags = reveal(driver);
+        bones = car + headPose;
+        saved = load<UpperBody>(bones);
+        auto draw = saved;
+        quest::cockpit::hideHead(draw.head, load<Point>(head + 0x30));
+        if (weight > 0)
+            for (unsigned i = 0; i < draw.arms.size(); ++i)
+                quest::cockpit::blend(draw.arms[i], nextArms[i], weight);
+        std::memcpy(ptr(bones, sizeof draw), &draw, sizeof draw);
+    }
+
+    void restore() {
+        if (bones) std::memcpy(ptr(bones, sizeof saved), &saved, sizeof saved);
+        if (driverFlags) write32(driverFlags, read32(driverFlags) | hidden);
+        if (wheelFlags) write32(wheelFlags, read32(wheelFlags) | hidden);
+        driverFlags = wheelFlags = bones = 0;
+    }
+};
+
+thread_local QuestCockpit cockpit;

@@ -10,5 +10,7 @@ c++ "${flags[@]}" quest/tests/display.cpp -o work/test-display
 work/test-display
 c++ "${flags[@]}" quest/tests/visibility.cpp -o work/test-visibility
 work/test-visibility
+c++ "${flags[@]}" quest/tests/cockpit.cpp -o work/test-cockpit
+work/test-cockpit
 c++ "${flags[@]}" quest/tests/render.cpp -pthread -lEGL -lGLESv2 -o work/test-render
 EGL_PLATFORM=surfaceless LIBGL_ALWAYS_SOFTWARE=1 work/test-render

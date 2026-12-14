@@ -8,6 +8,7 @@
 #include "frame_pacer.h"
 #ifdef FO2_QUEST
 #include "visibility.h"
+#include "cockpit.h"
 #include "particles.h"
 #include "display.h"
 #include "touch.h"
@@ -1519,13 +1520,6 @@ static void fo2CameraScriptRead(){
     static const char text[]=
         "\nlocal n=0 while Cameras[n+1] do n=n+1 end\n"
         "if n==5 then\n"
-#ifdef FO2_QUEST
-        // Camera 5 in the original car files is attached to the driver.
-        // Local axes point right, up and forward. Keep the other views intact.
-        "local cab=Cameras[5] if cab.PositionType==4 and cab.LodLevel==0 then\n"
-        "local p=cab.PositionFrames[1].Offset\n"
-        "p[1]=p[1]-0.10 p[2]=p[2]-0.10 p[3]=p[3]-0.35 end\n"
-#endif
         "local a=Cameras[1] local p=a.PositionFrames[1].Offset local t=a.TargetFrames[1].Offset\n"
         "Cameras[6]=Cameras[5] Cameras[5]=Cameras[4]\n"
         "Cameras[4]={AnimationType=a.AnimationType,PositionType=a.PositionType,TargetType=a.TargetType,ZoomType=a.ZoomType,"
@@ -1758,6 +1752,8 @@ static void questLuaChoices() {
 }
 
 namespace {
+#include "quest_cockpit.inc"
+
 void registerQuestOptions() {
     // Same Input table and stack index as the adjacent GetNumControllers.
     const auto state = g_ebp, table = g_esi;
@@ -1917,6 +1913,14 @@ void addPauseDisplayItem() {
 
 extern "C" void recomp_hook(uint32_t va){
 #ifdef FO2_QUEST
+    if (va == 0x0057CA2F) {
+        cockpit.sampleArms(g_ebx, g_esp);
+        return;
+    }
+    if (va == 0x004C9E5F) {
+        cockpit.selectView(g_ebx, g_eax);
+        return;
+    }
     if (va == 0x00431421) {
         // The loader puts 50.0f in EBX for the empty final LOD of tire_fl,
         // tire_fr, tire_rl and tire_rr. Keep the last real mesh until normal
@@ -1970,10 +1974,15 @@ extern "C" void recomp_hook(uint32_t va){
         return;
     }
     if(va==0x004C9F7Eu || va==0x004CBCF0u || va==0x0059964Cu || va==0x004CA0FDu ||
-       va==0x0058F06Fu || va==0x0059F2DBu || va==0x0058B03Eu){
+       va==0x0058F06Fu || va==0x0059F2DBu || va==0x0058B03Eu || va==0x004C9D28u){
         static thread_local quest::CameraEdit edit;
         static thread_local quest::SceneView view;
-        if (va == 0x0058B03E) {
+        if (va == 0x004C9D28) {
+            // EBP and EBX retain SetCarView's car and mode. Only the
+            // main camera may expose the driver during visibility tests.
+            if (edit.camera && g_ebx == 0 && ptr(read32(g_esp + 0x28), 0x108) == edit.camera)
+                cockpit.show(g_ebp);
+        } else if (va == 0x0058B03E) {
             if (!edit.camera || ptr(g_esi, 0x108) != edit.camera) return;
             // Both visibility traversals share these planes. Reflections
             // use another camera and must keep their own projection.
@@ -1999,7 +2008,7 @@ extern "C" void recomp_hook(uint32_t va){
                 !memory->readable(srcEnd - srcBytes, srcBytes) ||
                 !memory->writable(dstEnd - dstBytes, dstBytes) ||
                 !(fraction >= 0 && fraction <= 1.001f)) return;
-            const auto limited = quest::particles::faceViewer(edit.original, view.headOffset,
+            const auto limited = quest::particles::faceViewer(edit.seat, view.headOffset,
                 ptr(srcEnd - srcBytes, srcBytes), ptr(dstEnd - dstBytes, dstBytes),
                 count, fraction, ptr(0x008E2A48, 1024 * 2 * sizeof(float)));
             static thread_local unsigned batches{}, sprites{}, closeSprites{};
@@ -2043,16 +2052,23 @@ extern "C" void recomp_hook(uint32_t va){
             }
         } else if(va==0x004CBCF0u){
             if(edit.camera){
+                cockpit.restore();
                 edit.restore();
                 quest::queueScene({});
             }
-        }else if(read32(g_esp+0x24)==1 && fo2InRace()){
+        }else {
+            const bool inside = std::exchange(cockpit.selected, false);
+            if (read32(g_esp + 0x24) != 1 || !fo2InRace()) {
+                cockpit.reset();
+                return;
+            }
             const uint32_t views=read32(g_ebp+0xc);
             const uint32_t camera=views ? read32(views) : 0;
             view=quest::predictedScene();
             view.sample.physicsTicks=physicsSteps.load(std::memory_order_relaxed);
-            if(camera && edit.begin(ptr(camera,0x108),view)){
-                view.sample.gamePosition={edit.original[12],edit.original[13],edit.original[14]};
+            const auto* eye = cockpit.position(camera, inside);
+            if(camera && edit.begin(ptr(camera,0x108),view,eye)){
+                view.sample.gamePosition={edit.seat[12],edit.seat[13],edit.seat[14]};
                 quest::queueScene(view);
                 static thread_local bool reported=false;
                 if(!reported){

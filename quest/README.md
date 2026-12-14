@@ -75,9 +75,17 @@ Menus use a fixed 4:3 OpenXR quad two metres ahead. The GL thread draws directly
 
 For a single race viewport, the port rotates the game's camera before visibility tests and covers the combined eye fields of view with a six-degree margin on each edge. It builds the far culling plane directly from the camera position and direction. Both world visibility passes get a 12.5% distance margin without changing fog or the projection. The port restores the original camera after drawing the scene. The render thread receives the rotation alongside the draw commands and compensates for it in the per-eye projection. Head translation and eye separation stay in the shader. Menus and the HUD keep their own transforms. Look for `Using stable far plane for tracked scenery` under `FO2VR` when entering a race. Test visibility by turning left, right and back while stationary and watching for gaps and flicker on the track.
 
-The car and the camera use the same simulation tick. The driver view sits 35 cm farther back, 10 cm to the left and 10 cm lower than the original. All other views keep their positions. The game data on disk is unchanged. The sky dome uses the tracked frustum and an eye transform without translation. Sky geometry is clipped halfway between the depth planes with depth testing and writes disabled, so it can span the eye plane without competing with distant scenery.
+The car and the camera use the same simulation tick. The sky dome uses the tracked frustum and an eye transform without translation. Sky geometry is clipped halfway between the depth planes with depth testing and writes disabled, so it can span the eye plane without competing with distant scenery.
 
 The original game hides the wheels when the camera-scaled distance exceeds 50. On Quest, distant cars keep their last visible tire mesh. Body detail, tire shadows and overall draw distance follow their existing rules.
+
+### Cockpit
+
+The port samples the local driver's straight-ahead pose to locate the eyes relative to the seat. It keeps that offset fixed as the car moves, so the driver's steering animation cannot make the view sway. The `Cockpit eye from seat` log reports the offset in metres. The cockpit uses a 5 cm near plane for visibility tests to match the eye projection.
+
+FlatOut 2 normally hides the driver, steering wheel and windows in the interior view. The Quest port temporarily shows the driver and wheel, keeps the glass hidden and shrinks the driver's head into the collar for the cockpit draw. It interpolates the four arm bones between adjacent frames of the game's steering animation. The original pose, visibility flags and camera are restored after drawing. Steering input, physics and game files are unchanged.
+
+On the headset, switch views with **X** while turning, steer slowly through the centre and check both locks. Lean forward and look back to check for head geometry. Check the outside view again after a crash and a reset.
 
 ### Effects and textures
 
@@ -121,7 +129,7 @@ adb -s DEVICE_SERIAL pull /sdcard/Android/data/io.github.flatout2.quest/files/vr
 
 Run `quest/tests/run.sh` after preparation with a C++17 compiler, Mesa, EGL and GLES development headers installed. The Touch test checks the default look-back binding and the repair of older control maps. On load, the port moves the left grip from unused action 2 to Reverse Camera (action 4) only if both entries still match the old defaults. Custom bindings stay in place.
 
-The renderer tests check projection math, tracked camera rotation and restoration, anisotropic filtering and sampler reset, shader translation, FPS accounting and shared image ownership. They also render a test shape through the shader on a headless GLES context. Check the headset separately with `adb -s DEVICE_SERIAL logcat -s FO2VR`. The log distinguishes OpenXR initialization, tracking, guest frames and transitions into stereo.
+The cockpit test uses simulated guest memory to check camera selection, seat calibration, arm interpolation, visibility and restoration after drawing. The renderer tests check projection math, tracked camera rotation and restoration, anisotropic filtering and sampler reset, shader translation, FPS accounting and shared image ownership. They also render a test shape through the shader on a headless GLES context. Check the headset separately with `adb -s DEVICE_SERIAL logcat -s FO2VR`. The log distinguishes OpenXR initialization, tracking, guest frames and transitions into stereo.
 
 ### Early performance measurements
 

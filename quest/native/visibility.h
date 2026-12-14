@@ -103,12 +103,12 @@ inline Matrix relativeEye(const Matrix& eye, const Matrix& rotation) {
     return result;
 }
 
-// Only touch the render basis and frustum extents. Leave player camera
-// state, clip distances, zoom animation and simulation untouched.
+// The cockpit moves the render origin and brings the culling plane in
+// to the eyes' near distance. Restore the entire edit after the scene.
 struct CameraEdit {
     unsigned char* camera{};
-    Matrix original{};
-    std::array<float, 4> extents{};
+    Matrix original{}, seat{};
+    std::array<float, 5> extents{};
     static constexpr size_t sparkCameraBytes = 0x130 + 7 * sizeof(Matrix);
 
     // 58AF10 extracts the far plane by subtracting almost equal float
@@ -151,13 +151,12 @@ struct CameraEdit {
             std::memcpy(bytes + 0x130 + i * sizeof(Matrix), inverse.data(), sizeof inverse);
     }
 
-    bool begin(void* data, const SceneView& view) {
+    bool begin(void* data, const SceneView& view, const XrVector3f* eye = nullptr) {
         if (camera || !data || !(view.tanX > 0 && view.tanY > 0)) return false;
         auto* bytes = static_cast<unsigned char*>(data);
         std::memcpy(original.data(), bytes+0x80, sizeof original);
         std::memcpy(extents.data(), bytes+0xf0, sizeof extents);
-        float nearZ;
-        std::memcpy(&nearZ, bytes+0x100, sizeof nearZ);
+        float nearZ = extents[4];
         if (!(nearZ > 0 && nearZ < 100 && extents[0] < 0 && extents[1] > 0 &&
               extents[2] < 0 && extents[3] > 0)) return false;
         for (int i = 0; i < 12; i += 4) {
@@ -166,9 +165,16 @@ struct CameraEdit {
         }
         camera = bytes;
         // Keep the camera and the player's car on the same simulation tick.
-        const Matrix basis = turnCamera(original, view.rotation);
+        seat = original;
+        if (eye) {
+            seat[12] = eye->x;
+            seat[13] = eye->y;
+            seat[14] = eye->z;
+            nearZ = std::min(nearZ, nearPlane);
+        }
+        const Matrix basis = turnCamera(seat, view.rotation);
         const float x = nearZ*view.tanX, y = nearZ*view.tanY;
-        const float bounds[4] = {-x,x,-y,y};
+        const float bounds[] = {-x,x,-y,y,nearZ};
         std::memcpy(camera+0x80, basis.data(), sizeof basis);
         std::memcpy(camera+0xf0, bounds, sizeof bounds);
         return true;

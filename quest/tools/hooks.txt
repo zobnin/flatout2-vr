@@ -1,7 +1,11 @@
 # Single-player scene in FlatOut2.exe. Preserve the game camera outside rendering.
+0x004C9E5F identify the active cockpit camera before projection and visibility
 0x004C9F7E after the main camera frustum has been built, before visibility and drawing
+0x004C9D28 after SetCarView, show the seated driver and steering wheel for this view
 0x0058B03E stabilize the far clip plane and object visibility before both world traversals
 0x004CBCF0 after drawing and restoring the player's zoom
+# Capture the adjacent steering pose before the game samples the current one.
+0x0057CA2F local driver's animation, after all four arguments are on the stack
 # The tire loader appends a null mesh to each of the four wheel LOD lists.
 0x00431421 keep the last tire mesh at distance
 # Race transitions (including Retry Race) and car resets each flush a single fade quad.
