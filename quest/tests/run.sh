@@ -4,6 +4,8 @@ cd "$(dirname "$0")/../.."
 flags=(-std=c++17 -Wall -Wextra -Iquest/native -Iwork/openxr/prefab/modules/headers/include)
 c++ "${flags[@]}" quest/tests/touch.cpp -o work/test-touch
 work/test-touch
+c++ "${flags[@]}" quest/tests/haptics.cpp -o work/test-haptics
+work/test-haptics
 c++ "${flags[@]}" quest/tests/stereo.cpp -o work/test-stereo
 work/test-stereo
 c++ "${flags[@]}" quest/tests/display.cpp -o work/test-display

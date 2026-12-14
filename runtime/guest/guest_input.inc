@@ -15,6 +15,7 @@ void recordInputKey(unsigned scan,bool down){
     inputKeyEvents.push_back({++inputSequence,scan,down?0x80u:0u,time});if(inputKeyEvents.size()>4096)inputKeyEvents.pop_front();
 }
 struct InputObject {
+    InputObject(uint32_t kind,uint32_t table):kind(kind),table(table){}
     uint32_t kind,table,references=1,size=0,cooperative=0,bufferSize=0;
     bool acquired=false;
     std::vector<InputFormatObject> format;
@@ -25,6 +26,11 @@ struct InputObject {
     std::array<int32_t,6> rangeMin{{0,0,0,0,0,0}},rangeMax{{65535,65535,65535,65535,65535,65535}};
     std::array<uint32_t,6> deadZone{},saturation{{10000,10000,10000,10000,10000,10000}};
     std::vector<uint32_t> lastValues;
+#ifdef FO2_QUEST
+    uint32_t forceGain=10000;
+    bool actuators=true;
+    struct Impact { uint32_t pad{},magnitude{},gain=10000; } impact; // IDirectInputEffect (kind 5)
+#endif
 };
 // The Android gamepad as a DirectInput joystick (kind 4), laid out like an Xbox
 // pad under DirectInput: X/Y left stick, Z triggers (LT up, RT down), Rx/Ry right
@@ -39,6 +45,11 @@ std::array<uint8_t,16> directInputGuid(uint32_t data1){
 const std::array<uint8_t,16> padGuid={0x20,0x50,0x41,0x44,0x00,0x00,0x00,0x00,0x00,0x00,0x41,0x4e,0x44,0x52,0x4f,0x49};
 // guidProduct of a HID device: PID<<16|VID, then "PIDVID".
 const std::array<uint8_t,16> padProductGuid={0x5e,0x04,0x8e,0x02,0,0,0,0,0,0,0x50,0x49,0x44,0x56,0x49,0x44};
+#ifdef FO2_QUEST
+constexpr bool padFeedback=true;
+#else
+constexpr bool padFeedback=false;
+#endif
 struct PadObject {uint32_t guidData1,offset,type,flags;const char* name;};
 // Offsets are those of c_dfDIJoystick / DIJOYSTATE.
 const PadObject padObjects[]={
@@ -79,6 +90,7 @@ const std::array<uint8_t,16> keyboardGuid={0x61,0x2b,0x1d,0x6f,0xa0,0xd5,0xcf,0x
 const std::array<uint8_t,16> mouseGuid={0x60,0x2b,0x1d,0x6f,0xa0,0xd5,0xcf,0x11,0xbf,0xc7,0x44,0x45,0x53,0x54,0,0};
 const std::array<uint8_t,16> input8Guid={0x30,0x80,0x79,0xbf,0x3a,0x48,0xa2,0x4d,0xaa,0x99,0x5d,0x64,0xed,0x36,0x97,0};
 const std::array<uint8_t,16> device8Guid={0x80,0x10,0xd4,0x54,0x15,0xdc,0x33,0x48,0xa4,0x1b,0x74,0x8f,0x73,0xa3,0x81,0x79};
+constexpr std::array<uint8_t,16> effectGuid={0xc0,0xf7,0xe1,0xe7,0xd2,0x88,0xd0,0x11,0x9a,0xd0,0x00,0xa0,0xc9,0xa0,0x6e,0x35};
 bool inputGuidEquals(uint32_t address,const std::array<uint8_t,16>& guid){return address&&!std::memcmp(ptr(address,16),guid.data(),16);}
 uint32_t createInputObject(uint32_t kind){
     uint32_t object=allocate(4),table=allocate(32*4);
@@ -130,8 +142,17 @@ unsigned buildKeyboardActions(uint32_t format){
     }return mapped;
 }
 void releaseInputObject(uint32_t address){auto found=inputObjects.find(address);if(found==inputObjects.end())return;
-    if(--found->second.references)return;heaps->free(GuestHeaps::process,found->second.table);heaps->free(GuestHeaps::process,address);inputObjects.erase(found);
+    if(--found->second.references)return;
+#ifdef FO2_QUEST
+    if(found->second.kind==5)quest::touch::impacts.stop(address);
+    if(found->second.kind==4)quest::touch::impacts.stop();
+#endif
+    if(found->second.kind==4&&found->second.acquired)--inputPadAcquired;
+    heaps->free(GuestHeaps::process,found->second.table);heaps->free(GuestHeaps::process,address);inputObjects.erase(found);
 }
+#ifdef FO2_QUEST
+#include "quest_feedback.inc"
+#endif
 // IDirectInputDevice8 methods whose joystick behaviour differs from the
 // keyboard/mouse path. Returns false for the shared ones (Acquire, cooperative
 // level, device info, ...).
@@ -147,18 +168,23 @@ bool joystickMethod(InputObject& object,uint32_t self,uint32_t method){
     auto fillObject=[&](uint32_t output,const PadObject& entry){
         uint32_t bytes=read32(output);std::memset(ptr(output+4,bytes-4),0,bytes-4);
         auto guid=directInputGuid(entry.guidData1);std::memcpy(ptr(output+4,16),guid.data(),16);
-        write32(output+20,entry.offset);write32(output+24,entry.type);write32(output+28,entry.flags);
+        // The game's callback at 0x5614E0 counts force actuators on axes.
+        const bool actuator=padFeedback&&entry.offset==0;
+        write32(output+20,entry.offset);
+        write32(output+24,entry.type|(actuator?0x01000000:0)); // DIDFT_FFACTUATOR
+        write32(output+28,entry.flags|(actuator?1:0));         // DIDOI_FFACTUATOR
         std::memcpy(ptr(output+32,std::strlen(entry.name)+1),entry.name,std::strlen(entry.name)+1);
     };
     switch(method){
     case 3:{uint32_t output=arg(1);if(!output||read32(output)!=44){ret(diInvalid,2);return true;}
-        std::memset(ptr(output+4,40),0,40);write32(output+4,1);write32(output+8,0x10215);
+        std::memset(ptr(output+4,40),0,40);write32(output+4,padFeedback?0x101:1);write32(output+8,0x10215);
         write32(output+12,6);write32(output+16,10);write32(output+20,1);ret(0,2);return true;}
     case 4:{uint32_t callback=arg(1),context=arg(2),flags=arg(3);if(!callback){ret(diInvalid,4);return true;}
         uint32_t instance=allocate(316);
         try{for(auto& entry:padObjects){
             uint32_t category=flags&0x1f;
             if(category&&!(entry.type&category))continue;
+            if((flags&0x01000000)&&(!padFeedback||entry.offset!=0))continue;
             write32(instance,316);fillObject(instance,entry);
             if(!callGuest(callback,{instance,context}))break;
         }}catch(...){heaps->free(GuestHeaps::process,instance);throw;}
@@ -169,9 +195,20 @@ bool joystickMethod(InputObject& object,uint32_t self,uint32_t method){
         if(property==1){  // DIPROP_BUFFERSIZE
             if(size!=20||how){ret(diInvalid,3);return true;}
             if(method==6){if(object.acquired){ret(0x800700aa,3);return true;}if(read32(header+16)>4096){ret(diInvalid,3);return true;}object.bufferSize=read32(header+16);}
-            else write32(header+16,object.bufferSize);ret(0,3);return true;}
+            else write32(header+16,object.bufferSize);
+            ret(0,3);return true;}
         if(property==2){if(size!=20){ret(diInvalid,3);return true;}if(method==5)write32(header+16,0);ret(method==6&&read32(header+16)?0x80004001:0,3);return true;}
         if(property==9){if(size!=20){ret(diInvalid,3);return true;}if(method==5)write32(header+16,0);ret(0,3);return true;}
+#ifdef FO2_QUEST
+        if(property==7){ // DIPROP_FFGAIN, set by the game's Force level slider.
+            if(size!=20||how){ret(diInvalid,3);return true;}
+            if(method==5)write32(header+16,object.forceGain);
+            else{
+                object.forceGain=std::min(10000u,read32(header+16));
+                if(!object.forceGain)quest::touch::impacts.stop();
+            }
+            ret(0,3);return true;}
+#endif
         if(property!=4&&property!=5&&property!=6){ret(0x80004001,3);return true;}
         if(size!=(property==4?24u:20u)){ret(diInvalid,3);return true;}
         std::vector<unsigned> axes;
@@ -209,7 +246,8 @@ bool joystickMethod(InputObject& object,uint32_t self,uint32_t method){
         uint32_t time=uint32_t(std::chrono::duration_cast<std::chrono::milliseconds>(std::chrono::steady_clock::now().time_since_epoch()).count());
         if(object.lastValues.size()!=object.format.size())object.lastValues.assign(object.format.size(),0);
         for(size_t i=0;i<object.format.size();++i){uint32_t value=padItemValue(object,object.format[i]);
-            if(value==object.lastValues[i])continue;object.lastValues[i]=value;
+            if(value==object.lastValues[i])continue;
+            object.lastValues[i]=value;
             if(object.pending.size()>=object.bufferSize){object.pending.pop_front();object.overflow=true;}
             object.pending.push_back({object.format[i].offset,value,time,uint32_t(++inputSequence),object.format[i].user});}
         uint32_t amount=uint32_t(std::min<uint64_t>(read32(count),object.pending.size()));
@@ -253,11 +291,17 @@ bool joystickMethod(InputObject& object,uint32_t self,uint32_t method){
         if(!output||(read32(output)!=316&&read32(output)!=280)){ret(diInvalid,4);return true;}
         int found=objectFor(how,objectId);if(found<0){ret(0x80070002,4);return true;}
         fillObject(output,padObjects[found]);ret(0,4);return true;}
-    case 19:ret(0,4);return true;   // EnumEffects: no force feedback
+    case 19:ret(0,4);return true;   // FlatOut creates its effects directly by GUID.
     case 25:ret(object.acquired?0:diNotAcquired,1);return true;
     case 29:ret(0x80004001,4);return true;
     case 30:ret(0x80004001,4);return true;
-    case 16:case 17:case 18:case 20:case 21:case 22:case 23:case 24:case 26:case 27:case 28:case 31:{
+#ifdef FO2_QUEST
+    case 18:createImpactEffect(self);return true;
+    case 22:sendFeedbackCommand(object,arg(1));return true;
+#else
+    case 18:case 22:
+#endif
+    case 16:case 17:case 20:case 21:case 23:case 24:case 26:case 27:case 28:case 31:{
         // Argument counts including `this`, for the stdcall cleanup.
         static constexpr uint32_t args[32]={0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,3,4,5,0,3,2,2,4,2,0,5,5,5,0,0,2};
         ret(0x80004001,args[method]);return true;}
@@ -350,12 +394,15 @@ void inputDispatch(){
     if(method==0){
         if(!arg(2)){ret(0x80004003,3);return;}write32(arg(2),0);
         std::array<uint8_t,16> unknown={0,0,0,0,0,0,0,0,0xc0,0,0,0,0,0,0,0x46};
-        if(!inputGuidEquals(arg(1),kind==1?input8Guid:device8Guid)&&!inputGuidEquals(arg(1),unknown)){ret(0x80004002,3);return;}
+        const auto& iid=kind==1?input8Guid:kind==5?effectGuid:device8Guid;
+        if(!inputGuidEquals(arg(1),iid)&&!inputGuidEquals(arg(1),unknown)){ret(0x80004002,3);return;}
         ++object.references;write32(arg(2),self);ret(0,3);return;
     }
     if(method==1){ret(++object.references,1);return;}
-    if(method==2){uint32_t refs=--object.references;if(!refs){if(kind==4&&object.acquired)--inputPadAcquired;
-        heaps->free(GuestHeaps::process,object.table);heaps->free(GuestHeaps::process,self);inputObjects.erase(found);}ret(refs,1);return;}
+    if(method==2){uint32_t refs=object.references-1;releaseInputObject(self);ret(refs,1);return;}
+#ifdef FO2_QUEST
+    if(kind==5){impactEffectMethod(object.impact,self,method);return;}
+#endif
     if(kind==1){
         switch(method){
         case 3:{uint32_t output=arg(2);if(!output){ret(0x80004003,4);return;}write32(output,0);
@@ -376,7 +423,8 @@ void inputDispatch(){
             NFS_RUNTIME_LOG(ANDROID_LOG_INFO,"NFSU2","DirectInput EnumDevices type=%u flags=%x gamepad=%d",type,flags,int(pad));
             uint32_t instance=allocate(580);
             try{for(uint32_t device:{2u,3u,4u}){
-                if(device==4&&(!pad||(flags&0x100u)))continue;  // no force feedback
+                if(device==4&&!pad)continue;
+                if((flags&0x100u)&&(!padFeedback||device!=4))continue;
                 uint32_t deviceType=device==2?0x13:device==3?0x12:0x15;
                 uint32_t deviceClass=device==2?3:device==3?2:4;
                 if(type!=0&&(type!=1||device==4)&&type!=deviceClass&&(type&0xff)!=deviceType)continue;
@@ -452,7 +500,8 @@ void inputDispatch(){
         if(out)for(uint32_t i=0;i<amount;++i)std::memcpy(ptr(out+i*bytes,bytes),&object.pending[i],bytes);
         uint32_t status=object.overflow?1:0;write32(count,amount);
         if(!(flags&1)){for(uint32_t i=0;i<amount;++i)object.pending.pop_front();object.overflow=false;}
-        if(amount)NFS_RUNTIME_LOG(ANDROID_LOG_INFO,"NFSU2","Keyboard buffered input delivered %u events peek=%u from=%08x",amount,flags&1,g_cur_func);ret(status,5);return;}
+        if(amount)NFS_RUNTIME_LOG(ANDROID_LOG_INFO,"NFSU2","Keyboard buffered input delivered %u events peek=%u from=%08x",amount,flags&1,g_cur_func);
+        ret(status,5);return;}
     case 11:{uint32_t format=arg(1);if(object.acquired){ret(0x800700aa,2);return;}
         if(!format||read32(format)!=24||read32(format+4)!=16){ret(diInvalid,2);return;}
         uint32_t size=read32(format+12),count=read32(format+16),array=read32(format+20);
@@ -513,7 +562,8 @@ void testGuestInput(){
     write32(items+4,0x81000401);write32(items+44,0x8100041c);write32(items+84,0x01000402);
     write32(format+40,2);write32(items,11);write32(items+40,22);
     if(invoke(29,{format,0,0})||!inputGuidEquals(items+16,keyboardGuid)||read32(items+32)!=0x104||read32(items+116))throw GuestStop("Keyboard semantic mapping failed");
-    if(invoke(30,{format,0,0}))throw GuestStop("Keyboard action format failed");inputObjects.at(keyboard).cooperative=6;
+    if(invoke(30,{format,0,0}))throw GuestStop("Keyboard action format failed");
+    inputObjects.at(keyboard).cooperative=6;
     if(invoke(7,{}))throw GuestStop("Keyboard action acquisition failed");
     setGuestKey(1,true);setGuestKey(0x1c,true);write32(output+12,0xdeadbeef);
     if(invoke(9,{12,output})||read32(output)!=0x80||read32(output+4)!=0x80||read32(output+8)||read32(output+12)!=0xdeadbeef)throw GuestStop("Keyboard action state/guard failed");

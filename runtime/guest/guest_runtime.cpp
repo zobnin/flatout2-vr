@@ -11,6 +11,7 @@
 #include "cockpit.h"
 #include "particles.h"
 #include "display.h"
+#include "haptics.h"
 #include "touch.h"
 #include "options_menu.h"
 #include <limits>
@@ -1224,8 +1225,8 @@ extern "C" recomp_func_t recomp_lookup_manual(uint32_t va) {
 }
 #ifdef FO2_QUEST
 // The two Lua callbacks occupy the next free slots after DirectInput.
-static constexpr uint32_t questDisplayToken = inputMethodBase + 0x5000;
-static constexpr uint32_t questChoicesToken = inputMethodBase + 0x5010;
+static constexpr uint32_t questDisplayToken = inputMethodBase + 0x6000;
+static constexpr uint32_t questChoicesToken = inputMethodBase + 0x6010;
 static void questLuaDisplay();
 static void questLuaChoices();
 #endif
@@ -1271,6 +1272,10 @@ recomp_func_t lookupImportLocked(uint32_t va) {
 #ifdef FO2_QUEST
     if (va == questDisplayToken) return questLuaDisplay;
     if (va == questChoicesToken) return questLuaChoices;
+    if (va >= inputMethodBase + 0x5000 && va < inputMethodBase + 0x5200 && !(va % 16)) {
+        inputToken = va;
+        return inputDispatch; // IDirectInputEffect
+    }
 #endif
     if(va>=soundMethodBase+0x1000&&va<soundMethodBase+0x3000&&!(va%16)){soundToken=va;return soundDispatch;}
     if(va>=inputMethodBase+0x1000&&va<inputMethodBase+0x5000&&!(va%16)){inputToken=va;return inputDispatch;}  // kinds 1-4: DirectInput, keyboard, mouse, gamepad

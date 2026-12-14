@@ -50,6 +50,12 @@ For the [startup updater](../README.md#updates-and-saves), publish a stable GitH
 
 Run `(cd quest && ./gradlew :app:testDebugUnitTest)` for offline tests of release selection, cancellation and download integrity. To test the system prompt, launch an older release build signed with the same key on Quest. Use `adb -s DEVICE_SERIAL logcat -s FO2Update` for diagnostics.
 
+## Touch vibration
+
+FlatOut 2 counts the steering axis as a DirectInput force actuator at `0x5614E0`. Its impact routine at `0x55BF10` combines nearby hits and plays a 150 ms square wave with a 75 ms period. The Quest adapter accepts that effect and applies the game's Force Level gain. OpenXR sends the remaining duration to both hands and cancels the pulse on pause or focus loss. The wheel's centring, steering resistance and continuous road effects are excluded.
+
+Run `bash quest/tests/run.sh` to check the DirectInput calls and pulse timing. On the headset, enable **Options → Controller Options → Force Feedback**, compare a glancing hit with a head-on collision, then repeat with Force Level at zero. Check that resuming a paused race does not replay the last impact.
+
 ## Display presets
 
 The main menu and pause menu share the same [VR display settings](../README.md#vr-display-settings). The headset applies changes when you leave the menu and saves them in `files/vr-display.cfg` alongside the game directory. Saved choices take precedence over device defaults. If the headset rejects a resolution or rate, the previous settings stay active. Look for `Saved VR settings` in `FO2VR`.

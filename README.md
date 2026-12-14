@@ -68,6 +68,8 @@ Use the **left stick** to navigate menus, **A** to confirm and **B** to go back.
 
 To remap an action, open **Options → Configure Controls**. Select the action with **A**, release the controls, then press the new button or move the stick or trigger. The left menu button cancels the assignment.
 
+For a short vibration in both Touch controllers when your car takes a hit, open **Options → Controller Options** and turn **Force Feedback** on. Adjust **Force Level** to set the strength. FlatOut 2 determines how hard the impact was. Normal steering and driving over rough ground produce no continuous vibration.
+
 ## VR display settings
 
 Open **Options → Game Options** from the main menu or **VR Display** from the pause menu. Both screens control the same settings. Move the left stick up or down to select a row and left or right to change it. Press **B** to save and return.

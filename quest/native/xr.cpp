@@ -7,6 +7,7 @@
 #include "fps.h"
 #include "frame_trace.h"
 #include "display.h"
+#include "haptics.h"
 #include <GLES2/gl2ext.h>
 #include "guest_runtime.h"
 #include "vkbd_font.h"
@@ -174,6 +175,8 @@ struct Runtime {
     XrActionSet actions{};
     XrAction stick{}, gas{}, brake{}, grip{}, leftGrip{}, gears{}, rightClick{};
     XrAction a{}, b{}, x{}, y{}, menu{}, keyboard{};
+    XrAction leftImpact{}, rightImpact{};
+    bool reportedImpactError{};
     GLuint readFbo{};
     XrSessionState state = XR_SESSION_STATE_UNKNOWN;
     XrVector3f origin{};
@@ -419,6 +422,8 @@ struct Runtime {
         bind(y, "reset", "/user/hand/left/input/y/click");
         bind(menu, "pause", "/user/hand/left/input/menu/click");
         bind(keyboard, "keyboard", "/user/hand/left/input/thumbstick/click");
+        bind(leftImpact, "left_impact", "/user/hand/left/output/haptic", XR_ACTION_TYPE_VIBRATION_OUTPUT);
+        bind(rightImpact, "right_impact", "/user/hand/right/output/haptic", XR_ACTION_TYPE_VIBRATION_OUTPUT);
         XrInteractionProfileSuggestedBinding profile{XR_TYPE_INTERACTION_PROFILE_SUGGESTED_BINDING};
         profile.interactionProfile = path("/interaction_profiles/oculus/touch_controller");
         profile.countSuggestedBindings = bindings.size();
@@ -430,6 +435,26 @@ struct Runtime {
         XR(xrAttachSessionActionSets(session, &attach));
     }
 
+    void updateHaptics(bool driving) {
+        const auto pulse = touch::impacts.poll(driving);
+        if (!pulse) return;
+        XrHapticVibration vibration{XR_TYPE_HAPTIC_VIBRATION};
+        vibration.duration = pulse->remaining.count();
+        vibration.frequency = XR_FREQUENCY_UNSPECIFIED;
+        vibration.amplitude = pulse->amplitude;
+        for (auto action : {leftImpact, rightImpact}) {
+            XrHapticActionInfo info{XR_TYPE_HAPTIC_ACTION_INFO};
+            info.action = action;
+            const auto result = pulse->amplitude > 0
+                ? xrApplyHapticFeedback(session, &info, reinterpret_cast<const XrHapticBaseHeader*>(&vibration))
+                : xrStopHapticFeedback(session, &info);
+            if (XR_FAILED(result) && !reportedImpactError) {
+                LOG("Touch haptic feedback unavailable (%d)", int(result));
+                reportedImpactError = true;
+            }
+        }
+    }
+
     void pollInput() {
         if (state != XR_SESSION_STATE_FOCUSED) return;
         XrActiveActionSet active{actions, XR_NULL_PATH};
@@ -437,6 +462,7 @@ struct Runtime {
         sync.countActiveActionSets = 1;
         sync.activeActionSets = &active;
         if (xrSyncActions(session, &sync) != XR_SUCCESS) {
+            updateHaptics(false);
             input({});
             return;
         }
@@ -469,6 +495,7 @@ struct Runtime {
             }
         }
         input(c);
+        updateHaptics(!c.menu && fo2InRace());
     }
 
     bool events() {
@@ -488,7 +515,10 @@ struct Runtime {
             state = reinterpret_cast<XrEventDataSessionStateChanged&>(ev).state;
             resetPace();
             LOG("OpenXR session state %d", int(state));
-            if (state != XR_SESSION_STATE_FOCUSED) releaseInput();
+            if (state != XR_SESSION_STATE_FOCUSED) {
+                updateHaptics(false);
+                releaseInput();
+            }
             else {
                 if (rates.enumerate && settings.rates.empty()) rates.init(instance, session, settings);
                 rates.read(session, settings);
