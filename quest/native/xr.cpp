@@ -357,7 +357,8 @@ struct Runtime {
     void applySettings(DisplayChoice choice) {
         const auto requested = sizes[choice.size];
         const float hz = choice.hz;
-        if (choice.size == settings.selected && hz == settings.target && choice.showFps == settings.showFps) return;
+        if (choice.size == settings.selected && hz == settings.target &&
+            choice.showFps == settings.showFps && choice.showHud == settings.showHud) return;
         if (choice.showFps && !ensureCounter()) return;
         if (requested != activeSize && !createScene(pendingScene, requested)) {
             LOG("Rejected VR resolution %dx%d", requested.w, requested.h);
@@ -368,7 +369,7 @@ struct Runtime {
             pendingScene.destroy();
             return;
         }
-        if (!settings.save(choice.size, hz, choice.showFps)) {
+        if (!settings.save(choice)) {
             pendingScene.destroy();
             if (changingHz) requestRate(settings.target);
             LOG("Could not save VR display settings");
@@ -377,8 +378,9 @@ struct Runtime {
         settings.selected = choice.size;
         settings.target = hz;
         settings.showFps = choice.showFps;
-        LOG("Saved VR settings %dx%d per eye, target %.2f Hz, FPS counter %s",
-            requested.w, requested.h, hz, settings.showFps ? "on" : "off");
+        settings.showHud = choice.showHud;
+        LOG("Saved VR settings %dx%d per eye, target %.2f Hz, FPS counter %s, race HUD %s",
+            requested.w, requested.h, hz, settings.showFps ? "on" : "off", settings.showHud ? "on" : "off");
         counterValue.reset();
         resetPace();
     }

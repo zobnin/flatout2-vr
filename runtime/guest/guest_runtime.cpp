@@ -1809,7 +1809,7 @@ void pauseSliderHook(uint32_t va) {
     }
     if (va == 0x0049A24C) {
         // ESI counts rows, EAX advances through the two audio descriptors.
-        // Repeat the last descriptor once, using the native row spacing.
+        // Repeat the last descriptor for each extra VR row.
         if (g_esi < displayRows && g_eax == 0x0069786C) g_eax -= 12;
         return;
     }
@@ -1885,6 +1885,17 @@ void addPauseDisplayItem() {
 
 extern "C" void recomp_hook(uint32_t va){
 #ifdef FO2_QUEST
+    if (va == 0x00477EDF) {
+        // ESI is the player being drawn. Null only the register tested by
+        // the HUD wrapper, leaving the player's HUD object and updates intact.
+        if (g_eax && !quest::displayMenu.showRaceHud() && fo2InRace()) {
+            const auto flow = read32(0x008E8410);
+            if (flow && read32(flow + 0x458) == 2 &&
+                quest::raceHudPhase(read32(flow + 0x91C), read32(g_esi + 0x378) != 0))
+                g_eax = 0;
+        }
+        return;
+    }
     if (va == 0x0057CA2F) {
         cockpit.sampleArms(g_ebx, g_esp);
         return;

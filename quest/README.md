@@ -54,6 +54,8 @@ Run `(cd quest && ./gradlew :app:testDebugUnitTest)` for offline tests of releas
 
 The main menu and pause menu share the same [VR display settings](../README.md#vr-display-settings). The headset applies changes when you leave the menu and saves them in `files/vr-display.cfg` alongside the game directory. Saved choices take precedence over device defaults. If the headset rejects a resolution or rate, the previous settings stay active. Look for `Saved VR settings` in `FO2VR`.
 
+The fifth field of `vr-display.cfg` controls **Race HUD**. Older files default to On. With it off, the player HUD draw at `0x477EDF` takes the game's existing no-HUD branch on the grid and during the race. The countdown has its own draw at `0x495620`. Pause during the countdown, turn **Race HUD** off and resume. The gauges should disappear immediately while the countdown continues. Check the finish and stunt results, then verify that the HUD can be turned back on from **VR Display**.
+
 | Per eye | Preset |
 |---|---|
 | 1280 × 960 | |

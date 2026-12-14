@@ -8,6 +8,8 @@
 0x0057CA2F local driver's animation, after all four arguments are on the stack
 # The tire loader appends a null mesh to each of the four wheel LOD lists.
 0x00431421 keep the last tire mesh at distance
+# EAX holds the player's HUD pointer just before the game's null check.
+0x00477EDF skip player instruments on the grid and during driving when Race HUD is off
 # Race transitions (including Retry Race) and car resets each flush a single fade quad.
 0x0045FE81 before flushing the screen fade
 0x0045FE8C after flushing the screen fade
@@ -22,7 +24,7 @@
 0x00499DFC label of the current row
 0x00499E30 slider fill percentage
 0x0049A03E value next to the slider
-0x0049A24C repeat the native row layout for the FPS switch
+0x0049A24C repeat the native row layout for the FPS and HUD switches
 0x0049A47B navigate the VR rows independently of the volume controls
 0x0049A49D selected row and signed adjustment before the volume write
 0x0049A511 leave the slider view with the native back action

@@ -13,7 +13,7 @@ The port is experimental. Testing on Quest 3 has covered career races, single ra
 - Races run in stereo with head tracking in both cockpit and external views. Menus appear on a virtual screen.
 - In the cockpit, the driver's hands follow the steering wheel as you steer with the left stick. The view uses the driver's seating position in each car.
 - The triggers give you independent analog throttle and brake control. You can remap driving actions in the game.
-- You can adjust resolution, refresh rate and the FPS counter from the pause menu. Up to 8× anisotropic filtering keeps road textures clearer in the distance.
+- You can adjust resolution, refresh rate, the FPS counter and the race HUD from the pause menu. Up to 8× anisotropic filtering keeps road textures clearer in the distance.
 - The original PC game hides the wheels on distant cars while their bodies are still visible. The Quest port keeps the wheels visible without increasing the overall draw distance.
 - The headset installer reads Steam and GOG files directly from local storage and checks them before installation.
 
@@ -72,10 +72,12 @@ To remap an action, open **Options → Configure Controls**. Select the action w
 
 Open **Options → Game Options** from the main menu or **VR Display** from the pause menu. Both screens control the same settings. Move the left stick up or down to select a row and left or right to change it. Press **B** to save and return.
 
-| Headset | Default resolution per eye | Refresh rate | FPS counter |
-|---|---:|---:|---|
-| Quest 2 | 1832 × 1920 | 72 Hz | Off |
-| Quest 3 | 2064 × 2208 | 72 Hz | Off |
+Set **Race HUD** to **Off** to hide the gauges, map and position in any camera view, even on the starting grid. The countdown, pause menu and results stay visible. The setting carries over to the next session. **FPS Counter** works independently.
+
+| Headset | Default resolution per eye | Refresh rate | FPS counter | Race HUD |
+|---|---:|---:|---|---|
+| Quest 2 | 1832 × 1920 | 72 Hz | Off | On |
+| Quest 3 | 2064 × 2208 | 72 Hz | Off | On |
 
 Start at **72 Hz**. The refresh rate sets the display target. The optional FPS counter shows how many new frames the game actually renders each second. If a busy race feels uneven, lower the resolution one step and check the counter again. **Reset to Defaults** restores the settings above along with the game's other defaults.
 

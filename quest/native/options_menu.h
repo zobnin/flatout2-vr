@@ -6,8 +6,9 @@ namespace quest {
 inline constexpr char optionsMenu[] = R"lua(
 if PC and menu_options and Input.QuestDisplay and Input.QuestChoices then
   local rows = {}
-  local titles = {"Resolution", "Refresh rate", "FPS Counter"}
-  -- Use the spacer after View Distance. Reset stays visible in the ten-row preview.
+  local titles = {"Resolution", "Refresh rate", "FPS Counter", "Race HUD"}
+  -- Use the spacer after View Distance. All VR rows fit in the ten-row
+  -- preview and the game shows Reset underneath when the menu opens.
   table.remove(options_game_pc, 7)
   for i,title in ipairs(titles) do
     local item = {title=ConvertToWString(title), type=TYPE_VALUE,
