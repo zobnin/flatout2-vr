@@ -361,7 +361,8 @@ struct Runtime {
         const auto requested = sizes[choice.size];
         const float hz = choice.hz;
         if (choice.size == settings.selected && hz == settings.target &&
-            choice.showFps == settings.showFps && choice.showHud == settings.showHud) return;
+            choice.showFps == settings.showFps && choice.showHud == settings.showHud &&
+            choice.showGlass == settings.showGlass) return;
         if (choice.showFps && !ensureCounter()) return;
         if (requested != activeSize && !createScene(pendingScene, requested)) {
             LOG("Rejected VR resolution %dx%d", requested.w, requested.h);
@@ -382,8 +383,10 @@ struct Runtime {
         settings.target = hz;
         settings.showFps = choice.showFps;
         settings.showHud = choice.showHud;
-        LOG("Saved VR settings %dx%d per eye, target %.2f Hz, FPS counter %s, race HUD %s",
-            requested.w, requested.h, hz, settings.showFps ? "on" : "off", settings.showHud ? "on" : "off");
+        settings.showGlass = choice.showGlass;
+        LOG("Saved VR settings %dx%d per eye, target %.2f Hz, FPS counter %s, race HUD %s, cockpit glass %s",
+            requested.w, requested.h, hz, settings.showFps ? "on" : "off", settings.showHud ? "on" : "off",
+            settings.showGlass ? "on" : "off");
         counterValue.reset();
         resetPace();
     }

@@ -39,6 +39,7 @@ struct DisplayChoice {
     float hz;
     bool showFps;
     bool showHud;
+    bool showGlass;
 };
 
 struct DisplaySettings {
@@ -46,13 +47,14 @@ struct DisplaySettings {
     std::vector<float> rates;
     int selected = defaultSize, panel = defaultSize;
     float target = defaultRate, actual{};
-    bool showFps{}, showHud{true};
+    bool showFps{}, showHud{true}, showGlass{true};
 
     void load(const char* dir, std::string_view model) {
         panel = selected = panelSize(model);
         target = defaultRate;
         showFps = false;
         showHud = true;
+        showGlass = true;
         path.clear();
         if (!dir) return;
         path = std::string(dir) + "/vr-display.cfg";
@@ -63,11 +65,11 @@ struct DisplaySettings {
         for (int i = 0; i < int(std::size(sizes)); ++i)
             if (sizes[i] == saved) selected = i;
         if (std::isfinite(hz) && hz >= 70.f && hz <= 121.f) target = hz;
-        // Older files end at the refresh rate or the FPS flag. Only an
-        // explicit zero in the fifth field should hide the race HUD.
+        // Only explicit zeroes hide the HUD or glass in older settings.
         int flag{};
         showFps = (file >> flag) && flag == 1;
         showHud = !(file >> flag) || flag != 0;
+        showGlass = !(file >> flag) || flag != 0;
     }
 
     bool save(const DisplayChoice& choice) const {
@@ -76,7 +78,7 @@ struct DisplaySettings {
         std::ofstream out(temp, std::ios::trunc);
         const auto eye = sizes[choice.size];
         out << eye.w << ' ' << eye.h << ' ' << choice.hz << ' '
-            << int(choice.showFps) << ' ' << int(choice.showHud) << '\n';
+            << int(choice.showFps) << ' ' << int(choice.showHud) << ' ' << int(choice.showGlass) << '\n';
         out.close();
         return out && std::rename(temp.c_str(), path.c_str()) == 0;
     }
@@ -92,7 +94,7 @@ struct DisplaySettings {
 // touches the headset, its swapchains and the on-disk configuration.
 class NativeDisplayMenu {
 public:
-    enum : unsigned { Resolution, Rate, Counter, Hud, rowCount };
+    enum : unsigned { Resolution, Rate, Counter, Hud, Glass, rowCount };
 
     struct Row {
         int percent;
@@ -118,25 +120,27 @@ private:
     float fallback = defaultRate;
     bool changed{};
     std::optional<DisplayChoice> pending;
-    std::atomic<bool> activeHud{true};
+    std::atomic<bool> activeHud{true}, activeGlass{true};
 
 public:
-    // The game thread reads the applied setting once per HUD draw.
+    // The game thread reads the applied settings while drawing.
     bool showRaceHud() const { return activeHud.load(std::memory_order_relaxed); }
+    bool showCockpitGlass() const { return activeGlass.load(std::memory_order_relaxed); }
 
     NativeDisplayMenu() {
         for (auto eye : sizes)
             options[Resolution].labels.push_back(std::to_string(eye.w) + "x" + std::to_string(eye.h));
         options[Resolution].position = defaultSize;
         options[Rate].labels = {"Auto"};
-        options[Counter].labels = options[Hud].labels = {"Off", "On"};
-        options[Hud].position = 1;
+        options[Counter].labels = options[Hud].labels = options[Glass].labels = {"Off", "On"};
+        options[Hud].position = options[Glass].position = 1;
     }
 
     void sync(const DisplaySettings& settings) {
         std::lock_guard lock(mutex);
         if (changed || pending) return;
         activeHud.store(settings.showHud, std::memory_order_relaxed);
+        activeGlass.store(settings.showGlass, std::memory_order_relaxed);
         panel = settings.panel;
         defaultSpeed = settings.indexOf(defaultRate);
         fallback = settings.target;
@@ -151,6 +155,7 @@ public:
         options[Rate].position = settings.indexOf(fallback);
         options[Counter].position = settings.showFps;
         options[Hud].position = settings.showHud;
+        options[Glass].position = settings.showGlass;
     }
 
     void reset() {
@@ -158,7 +163,7 @@ public:
         options[Resolution].position = panel;
         options[Rate].position = defaultSpeed;
         options[Counter].position = 0;
-        options[Hud].position = 1;
+        options[Hud].position = options[Glass].position = 1;
         changed = true;
     }
 
@@ -182,7 +187,7 @@ public:
         if (index >= rowCount) return {};
         const auto& option = options[index];
         const int pos = option.position;
-        constexpr const char* labels[] = {"Resolution", "Refresh rate", "FPS Counter", "Race HUD"};
+        constexpr const char* labels[] = {"Resolution", "Refresh rate", "FPS Counter", "Race HUD", "Cockpit Glass"};
         static_assert(std::size(labels) == rowCount);
         const char* name = labels[index];
         if (index == Resolution && pos == quest3Size) name = "Quest 3";
@@ -203,10 +208,12 @@ public:
         if (!changed) return;
         const float hz = rates.empty() ? fallback : rates[options[Rate].position];
         pending = DisplayChoice{options[Resolution].position, hz,
-                                options[Counter].position != 0, options[Hud].position != 0};
-        // HUD rendering resumes on this thread before OpenXR may consume
+                                options[Counter].position != 0, options[Hud].position != 0,
+                                options[Glass].position != 0};
+        // Rendering resumes on this thread before OpenXR may consume
         // the choice. A rejected save will restore the old value in sync().
         activeHud.store(pending->showHud, std::memory_order_relaxed);
+        activeGlass.store(pending->showGlass, std::memory_order_relaxed);
         changed = false;
     }
 

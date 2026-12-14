@@ -116,8 +116,13 @@ struct QuestCockpit {
         weight = sample.weight;
     }
 
-    // Save only the visibility bit we change. SetCarView caches its mode,
-    // so it may do nothing on the next frame. Never change glass materials.
+    // SetCarView caches its mode, so it may do nothing on the next frame.
+    // Restore only the bits we change. BatchDraw can clear other flags.
+    static constexpr uint32_t windowList = 0x45BC, batchFlags = 8, windowHidden = 0x10000;
+    static constexpr uint32_t windowSlots = 0x45C8, slotSize = 0x14, broken = 0xC;
+    struct Window { uint32_t batch; bool wasHidden; };
+    std::vector<Window> windows;
+    bool windowPass{}, drawingGlass{};
     uint32_t driverFlags{}, wheelFlags{}, bones{};
     struct UpperBody { Matrix head; Arms arms; } saved{};
     static_assert(sizeof(UpperBody) == (quest::cockpit::boneCount - quest::cockpit::headBone) * sizeof(Matrix));
@@ -130,8 +135,42 @@ struct QuestCockpit {
         return node + flags;
     }
 
-    void show(uint32_t current) {
-        if (!inCockpit || current != car || driverFlags || wheelFlags || bones || read32(car + ejected)) return;
+    void revealWindows() {
+        const auto first = read32(car + windowList), end = read32(car + windowList + 4);
+        if (!first || end <= first || (end - first) % 4) return;
+        windows.reserve((end - first) / 4);
+        for (auto p = first; p < end; p += 4) {
+            const auto batch = read32(p);
+            if (!batch) continue;
+            const auto bits = read32(batch + batchFlags);
+            windows.push_back({batch, (bits & windowHidden) != 0});
+            if (bits & windowHidden) write32(batch + batchFlags, bits & ~windowHidden);
+        }
+    }
+
+    // Match by batch first. Several meshes can share a window material,
+    // and a rival can use exactly the same car model. The four damage
+    // slots are front, rear, left and right. Other panes stay intact.
+    quest::CockpitGlass glassOf(uint32_t batch) const {
+        using Glass = quest::CockpitGlass;
+        if (!windowPass) return Glass::Off;
+        for (const auto& w : windows) {
+            if (w.batch != batch) continue;
+            const auto material = read32(batch);
+            for (unsigned i = 0; i < 4; ++i) {
+                const auto slot = car + windowSlots + i * slotSize;
+                if (material && read32(slot) == material && load<uint8_t>(slot + broken))
+                    return Glass::Broken;
+            }
+            return Glass::Whole;
+        }
+        return Glass::Off;
+    }
+
+    void show(uint32_t current, bool showGlass) {
+        if (!inCockpit || current != car || driverFlags || wheelFlags || bones || !windows.empty() ||
+            read32(car + ejected)) return;
+        if (showGlass) revealWindows();
         wheelFlags = reveal(read32(car + wheelNode));
         const uint32_t driver = read32(car + driverNode);
         if (!driver || !head || !seat.calibrated || read32(driver + 0x118) != car + pose) return;
@@ -147,6 +186,11 @@ struct QuestCockpit {
     }
 
     void restore() {
+        for (const auto& w : windows) {
+            if (w.wasHidden) write32(w.batch + batchFlags, read32(w.batch + batchFlags) | windowHidden);
+        }
+        windows.clear();
+        windowPass = drawingGlass = false;
         if (bones) std::memcpy(ptr(bones, sizeof saved), &saved, sizeof saved);
         if (driverFlags) write32(driverFlags, read32(driverFlags) | hidden);
         if (wheelFlags) write32(wheelFlags, read32(wheelFlags) | hidden);

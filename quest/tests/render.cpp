@@ -16,6 +16,46 @@
 
 using namespace quest;
 
+static void testGlassConstants() {
+    using Registers = std::array<float, 34 * 4>;
+    struct Pipeline {
+        Registers vs{};
+        float getVSConstant(unsigned i) const { return vs.at(i); }
+        void getVSConstantF(unsigned i, float* data, unsigned count) const {
+            std::copy_n(&vs.at(i * 4), count * 4, data);
+        }
+        void setVSConstantF(unsigned i, const float* data, unsigned count) {
+            std::copy_n(data, count * 4, &vs.at(i * 4));
+        }
+        void commitShaderConstants(Registers& program) const { program = vs; }
+    } pipeline;
+    for (unsigned i = 0; i < pipeline.vs.size(); ++i) pipeline.vs[i] = i * .01f;
+    pipeline.vs[8 * 4 + 1] = 1.6f;
+    pipeline.vs[32 * 4 + 3] = .75f;
+    pipeline.vs[33 * 4] = .25f;
+    pipeline.vs[33 * 4 + 1] = .5f;
+    const auto original = pipeline.vs;
+    auto expected = original;
+    for (int i = 0; i < 3; ++i) {
+        expected[5 * 4 + i] *= -1;
+        expected[22 * 4 + i] *= .09f;
+    }
+    expected[5 * 4 + 3] = 3.2f - original[5 * 4 + 3];
+    expected[32 * 4 + 3] = .925f;
+    expected[33 * 4] = .075f;
+    expected[33 * 4 + 1] = .15f;
+    Registers program;
+    for (int pane = 0; pane < 2; ++pane) {
+        commitGlassConstants(pipeline, program);
+        for (unsigned i = 0; i < program.size(); ++i)
+            assert(std::abs(program[i] - expected[i]) < .00001f);
+        assert(pipeline.vs == original);
+    }
+    pipeline.commitShaderConstants(program);
+    assert(program == original);
+    std::cout << "Cockpit glass reflection, tint, glints and register restoration passed\n";
+}
+
 GLuint compile(GLenum type, const std::string& source) {
     const char* str = source.c_str();
     GLuint shader = glCreateShader(type);
@@ -296,6 +336,7 @@ int main() {
     auto surface = eglCreatePbufferSurface(display, config, size);
     auto context = eglCreateContext(display, config, EGL_NO_CONTEXT, version);
     assert(eglMakeCurrent(display, surface, surface, context));
+    testGlassConstants();
     testAnisotropy();
     testPacing(display, config, context);
     std::string vs = "#version 100\nattribute vec4 pos;\nvoid main() { gl_Position=pos; }";

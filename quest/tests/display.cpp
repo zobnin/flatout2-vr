@@ -12,13 +12,13 @@ static void testRaceHud() {
     DisplaySettings settings;
     NativeDisplayMenu menu;
     settings.load(dir, "Quest 3");
-    assert(settings.showHud && !settings.showFps);
+    assert(settings.showHud && !settings.showFps && settings.showGlass);
     const auto path = settings.path;
     for (auto config : {"1920 1440 90", "1920 1440 90 0", "1920 1440 90 1 invalid",
                         "1920 1440 90 1 2", "1920 1440 90 1"}) {
         std::ofstream(path) << config << '\n';
         settings.load(dir, "Quest 3");
-        assert(settings.showHud && settings.target == 90);
+        assert(settings.showHud && settings.target == 90 && settings.showGlass);
     }
     menu.sync(settings);
     assert(menu.row(menu.Hud).label == "Race HUD" && menu.row(menu.Hud).value == "On");
@@ -61,6 +61,26 @@ static void testRaceHud() {
     settings.load(dir, "Quest 3");
     menu.sync(settings);
     assert(menu.showRaceHud() && !settings.showFps);
+
+    // Upgrade a saved five-field configuration. A change to glass alone
+    // must survive restart without changing the HUD, FPS counter or rate.
+    std::ofstream(path) << "2064 2208 80 1 1\n";
+    settings.load(dir, "Quest 3");
+    menu.sync(settings);
+    assert(menu.showCockpitGlass() && menu.row(menu.Glass).label == "Cockpit Glass");
+    menu.adjust(menu.Glass, -1);
+    assert(menu.showCockpitGlass() && menu.row(menu.Glass).value == "Off");
+    menu.leave();
+    assert(!menu.showCockpitGlass() && menu.showRaceHud());
+    const auto clear = menu.take();
+    assert(clear && !clear->showGlass && settings.save(*clear));
+    settings.load(dir, "Quest 3");
+    menu.sync(settings);
+    assert(!menu.showCockpitGlass() && menu.selection(menu.Glass) == 0);
+    assert(settings.showHud && settings.showFps && settings.selected == quest3Size && settings.target == 80);
+    menu.reset();
+    menu.leave();
+    assert(menu.showCockpitGlass() && menu.take()->showGlass);
     std::filesystem::remove(path);
     std::filesystem::remove(dir);
 }
@@ -121,5 +141,5 @@ int main() {
     menu.leave();
     choice = menu.take();
     assert(choice && choice->hz == settings.target && choice->showFps);
-    std::cout << "Display defaults, menu choices, pause sliders, race HUD persistence and reset passed\n";
+    std::cout << "Display defaults, pause sliders, HUD and cockpit glass persistence and reset passed\n";
 }

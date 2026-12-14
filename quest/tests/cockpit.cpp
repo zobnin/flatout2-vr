@@ -179,9 +179,9 @@ void testDraw() {
     const auto saved = C::load<C::UpperBody>(car + C::headPose);
     write32(driver + C::flags, 0x203);
     write32(wheel + C::flags, 0x12);
-    cockpit.show(car + 4);
+    cockpit.show(car + 4, true);
     assert(read32(driver + C::flags) == 0x203);
-    cockpit.show(car);
+    cockpit.show(car, true);
     assert(read32(driver + C::flags) == 0x201 && read32(wheel + C::flags) == 0x10);
     const auto draw = C::load<C::UpperBody>(car + C::headPose);
     closeTo(draw.head[8], .01f);
@@ -196,17 +196,62 @@ void testDraw() {
     assert(read32(driver + C::flags) == 0x213 && read32(wheel + C::flags) == 0x12);
     assert(!std::memcmp(ptr(car + C::headPose, sizeof saved), &saved, sizeof saved));
     write32(car + C::wheelNode, 0);
-    cockpit.show(car);
+    cockpit.show(car, false);
     assert(read32(driver + C::flags) == 0x211 && !cockpit.wheelFlags);
     cockpit.restore();
     write32(car + C::wheelNode, wheel);
+}
+
+void testWindows() {
+    using Glass = quest::CockpitGlass;
+    constexpr uint32_t list = 0xf000, front = 0x10000, side = 0x10100, quarter = 0x10200;
+    constexpr uint32_t fixed = 0x10300, rival = 0x10400;
+    store(list, std::array<uint32_t, 4>{front, side, quarter, fixed});
+    write32(car + C::windowList, list);
+    write32(car + C::windowList + 4, list + 16);
+    const auto left = car + C::windowSlots + 2 * C::slotSize;
+    write32(car + C::windowSlots, 0x22200);
+    write32(left, 0x22300);
+    write32(front, 0x22200);
+    write32(side, 0x22300);
+    write32(quarter, 0x22300);
+    write32(fixed, 0x22400);
+    write32(rival, 0x22200);
+    for (auto batch : {front, side, quarter, rival}) write32(batch + C::batchFlags, 0x14003);
+    write32(fixed + C::batchFlags, 0x40);
+    store(left + C::broken, uint8_t(1));
+    cockpit.show(car + 4, true);
+    cockpit.show(car, false);
+    assert(cockpit.windows.empty() && read32(front + C::batchFlags) == 0x14003);
+    cockpit.restore();
+    cockpit.show(car, true);
+    assert(read32(front + C::batchFlags) == 0x4003);
+    assert(read32(side + C::batchFlags) == 0x4003);
+    assert(read32(rival + C::batchFlags) == 0x14003);
+    assert(cockpit.glassOf(front) == Glass::Off); // only in PIPE_WINDOWS
+    cockpit.windowPass = true;
+    assert(cockpit.glassOf(front) == Glass::Whole && cockpit.glassOf(rival) == Glass::Off);
+    assert(cockpit.glassOf(side) == Glass::Broken && cockpit.glassOf(quarter) == Glass::Broken);
+    assert(cockpit.glassOf(fixed) == Glass::Whole);
+    write32(front + C::batchFlags, 3); // the game's vertex update cleared 0x4000
+    cockpit.restore();
+    assert(cockpit.glassOf(front) == Glass::Off && cockpit.windows.empty());
+    assert(read32(front + C::batchFlags) == 0x10003 && read32(fixed + C::batchFlags) == 0x40);
+    assert(read32(quarter + C::batchFlags) == 0x14003);
+    store(left + C::broken, uint8_t(0)); // repair, same car and camera mode
+    store(car + C::windowSlots + C::broken, uint8_t(1));
+    cockpit.show(car, true);
+    cockpit.windowPass = true;
+    assert(cockpit.glassOf(front) == Glass::Broken && cockpit.glassOf(side) == Glass::Whole);
+    cockpit.restore();
     write32(car + C::ejected, 1);
     assert(!cockpit.position(camera, true));
     quest::SceneView view;
     view.viewToCabin = view.viewToBody = identity;
     cockpit.setClipVolumes(camera, view);
     assert(view.viewToCabin == quest::Matrix{} && view.viewToBody == quest::Matrix{});
-    cockpit.show(car);
+    cockpit.show(car, true);
+    assert(cockpit.windows.empty() && read32(front + C::batchFlags) == 0x10003);
     assert(read32(driver + C::flags) == 0x213 && read32(wheel + C::flags) == 0x12);
     assert(!cockpit.seat.calibrated && !cockpit.weight);
 }
@@ -215,5 +260,6 @@ void testDraw() {
 int main() {
     testView();
     testDraw();
-    std::cout << "Cockpit view, driver animation and draw restoration passed\n";
+    testWindows();
+    std::cout << "Cockpit view, driver animation, intact and damaged windows and draw restoration passed\n";
 }

@@ -1890,6 +1890,19 @@ void addPauseDisplayItem() {
 
 extern "C" void recomp_hook(uint32_t va){
 #ifdef FO2_QUEST
+    if (va == 0x005B115C) {
+        const auto glass = cockpit.glassOf(g_esi);
+        if (glass != quest::CockpitGlass::Off) {
+            quest::queueCockpitGlass(glass);
+            cockpit.drawingGlass = true;
+        }
+        return;
+    }
+    if (va == 0x005B1161) {
+        if (std::exchange(cockpit.drawingGlass, false))
+            quest::queueCockpitGlass(quest::CockpitGlass::Off);
+        return;
+    }
     if (va == 0x00477EDF) {
         // ESI is the player being drawn. Null only the register tested by
         // the HUD wrapper, leaving the player's HUD object and updates intact.
@@ -1915,10 +1928,16 @@ extern "C" void recomp_hook(uint32_t va){
     case 0x004CA479: case 0x004CAA51: // Scenery and foliage, including grass over the hood.
         if (cockpit.inCockpit) quest::queueCarClip(quest::CarClip::Body);
         return;
-    case 0x004CB6AC: case 0x004CB976: // Lights and particles can originate on the hood.
+    case 0x004CB976: // End of the window pass, before smoke and sparks.
+        cockpit.windowPass = false;
+        [[fallthrough]];
+    case 0x004CB6AC: // Lights and particles can originate on the hood.
         if (cockpit.inCockpit) quest::queueCarClip(quest::CarClip::Cabin);
         return;
-    case 0x004CA614: case 0x004CB5DF: case 0x004CB848: case 0x004CBAFE:
+    case 0x004CB848: // PIPE_WINDOWS includes the damaged glass shader.
+        cockpit.windowPass = !cockpit.windows.empty();
+        [[fallthrough]];
+    case 0x004CA614: case 0x004CB5DF: case 0x004CBAFE:
         if (cockpit.inCockpit) quest::queueCarClip(quest::CarClip::Off);
         return;
     }
@@ -1984,7 +2003,7 @@ extern "C" void recomp_hook(uint32_t va){
             // EBP and EBX retain SetCarView's car and mode. Only the
             // main camera may expose the driver during visibility tests.
             if (edit.camera && g_ebx == 0 && ptr(read32(g_esp + 0x28), 0x108) == edit.camera)
-                cockpit.show(g_ebp);
+                cockpit.show(g_ebp, quest::displayMenu.showCockpitGlass());
         } else if (va == 0x0058B03E) {
             if (!edit.camera || ptr(g_esi, 0x108) != edit.camera) return;
             // Both visibility traversals share these planes. Reflections

@@ -93,7 +93,13 @@ FlatOut 2 aligns leaf clusters and distant tree sprites with the camera's horizo
 
 The port samples the local driver's straight-ahead pose to locate the eyes relative to the seat. It keeps that offset fixed as the car moves, so the driver's steering animation cannot make the view sway. The `Cockpit eye from seat` log reports the offset in metres. The cockpit uses a 5 cm near plane for visibility tests to match the eye projection.
 
-FlatOut 2 normally hides the driver, steering wheel and windows in the interior view. The Quest port temporarily shows the driver and wheel, keeps the glass hidden and shrinks the driver's head into the collar for the cockpit draw. It interpolates the four arm bones between adjacent frames of the game's steering animation. The original pose, visibility flags and camera are restored after drawing. Steering input, physics and game files are unchanged.
+FlatOut 2 normally hides the driver, steering wheel and windows in the interior view. The Quest port temporarily shows the driver and wheel and shrinks the driver's head into the collar for the cockpit draw. It interpolates the four arm bones between adjacent frames of the game's steering animation. The original pose, visibility flags and camera are restored after drawing. Steering input, physics and game files are unchanged.
+
+**Cockpit Glass** defaults to On and uses the sixth field of `vr-display.cfg`. After `SetCarView`, the port clears the hidden bit on the local car's window batches for this view. In the window pass, hooks at `0x5B115C` and `0x5B1161` mark each of those draws as intact or broken in the render queue. GLES draws the outward-facing layer from inside, tests depth against the cabin and skips depth writes so smoke and sparks remain visible through the glass.
+
+Intact windows use the track's environment map. The render thread mirrors the reflection vertically around eye height, reduces tint and reflection strength to 30% and scales sun glints to 9%. It restores the cached shader constants before the next draw. Broken windows keep the game's damage shader. There is no extra scene render. Blending still costs GPU time in both eyes.
+
+To check on Quest, switch **Cockpit Glass** off and on in the same car, then compare the windscreen, side windows and rear window before and after a crash. Check the view through cracks, a restart, the chase camera and a rival driving the same model. For a timing comparison, keep the track, resolution, refresh rate and head direction fixed and compare fresh images and repeats in `Pace stereo`.
 
 In cockpit view, grass and other scenery are clipped across the whole car up to roof height. The footprint follows the lower collision box (`+0xE8`) with 18 cm extra at the front and 22 cm at the rear to cover the hood and trunk overhangs.
 

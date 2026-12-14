@@ -4,6 +4,8 @@
 #include <cstring>
 
 namespace quest {
+enum class CockpitGlass : uint8_t { Off, Whole, Broken };
+
 // The scene pose is sampled before the engine builds its visible lists.
 // The renderer may already be working on a different frame.
 struct SceneView {
@@ -14,6 +16,7 @@ struct SceneView {
     SceneSample sample{};
     bool sky{};
     CarClip clip{};
+    CockpitGlass glass{};
 
     const Matrix& clipMatrix() const {
         return clip == CarClip::Body ? viewToBody : viewToCabin;
@@ -214,5 +217,6 @@ inline void setRenderScene(const SceneView& scene) {
 SceneView predictedScene();
 void queueScene(const SceneView& scene);
 void queueCarClip(CarClip clip);
+void queueCockpitGlass(CockpitGlass glass);
 void queueViewportFade(bool active);
 } // namespace quest

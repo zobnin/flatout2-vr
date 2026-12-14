@@ -5,6 +5,40 @@
 #include <string_view>
 
 namespace quest {
+// Adapted from Saikava/flatout2-vr (Ivan Filatov, MIT). pro_car_window
+// projects with c0..3. Mirror only the reflection's world Y row about
+// eye height so the windscreen reflects the sky instead of black ground.
+// Work on the render thread's register cache, without guest D3D queries.
+template<class Pipeline, class Program>
+inline void commitGlassConstants(Pipeline& pipeline, Program& program) {
+    constexpr float strength = .3f;
+    std::array<float, 4> worldY, specular;
+    std::array<float, 8> tintAndFresnel;
+    pipeline.getVSConstantF(5, worldY.data(), 1);
+    pipeline.getVSConstantF(22, specular.data(), 1);
+    pipeline.getVSConstantF(32, tintAndFresnel.data(), 2);
+    const float eyeY = pipeline.getVSConstant(8 * 4 + 1);
+    auto up = worldY, glint = specular;
+    auto glass = tintAndFresnel;
+    for (int i = 0; i < 3; ++i) {
+        up[i] = -up[i];
+        glint[i] *= strength * strength;
+    }
+    up[3] = 2 * eyeY - worldY[3];
+    glass[3] = 1.f - (1.f - glass[3]) * strength;
+    glass[4] *= strength;
+    glass[5] *= strength;
+    pipeline.setVSConstantF(5, up.data(), 1);
+    pipeline.setVSConstantF(22, glint.data(), 1);
+    pipeline.setVSConstantF(32, glass.data(), 2);
+    pipeline.commitShaderConstants(program);
+    // Restore the cached registers immediately. The next car may reuse
+    // the same program without sending another set of constants.
+    pipeline.setVSConstantF(5, worldY.data(), 1);
+    pipeline.setVSConstantF(22, specular.data(), 1);
+    pipeline.setVSConstantF(32, tintAndFresnel.data(), 2);
+}
+
 // Uniforms persist across program switches. Each program needs its own copy
 // of the last view and the identity of the last multiview matrix pair.
 struct ViewUniforms {

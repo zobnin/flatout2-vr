@@ -12,6 +12,9 @@
 0x004CB5DF end scenery before transparent car parts
 0x004CB6AC begin flares and lights
 0x004CB848 end lights before car windows
+# Dynamic material constants are ready here. ESI identifies the window batch.
+0x005B115C begin local cockpit glass before BatchDraw
+0x005B1161 end local cockpit glass after BatchDraw
 0x004CB976 begin smoke, sparks and sprites
 0x004CBAFE end sprites before postprocessing
 # Capture the adjacent steering pose before the game samples the current one.
@@ -34,7 +37,7 @@
 0x00499DFC label of the current row
 0x00499E30 slider fill percentage
 0x0049A03E value next to the slider
-0x0049A24C repeat the native row layout for the FPS and HUD switches
+0x0049A24C repeat the native row layout for the VR switches
 0x0049A47B navigate the VR rows independently of the volume controls
 0x0049A49D selected row and signed adjustment before the volume write
 0x0049A511 leave the slider view with the native back action

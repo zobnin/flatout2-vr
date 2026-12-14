@@ -3761,7 +3761,16 @@ void IDirect3DDevice9GLES::applyRenderStates() {
 #ifdef FO2_QUEST
     sky = m_camera.stereo && !m_rtFlip && quest::renderScene.sky;
 #endif
-    const DWORD cull = sky ? D3DCULL_NONE : m_rs[D3DRS_CULLMODE];
+    DWORD cull = sky ? D3DCULL_NONE : m_rs[D3DRS_CULLMODE];
+    bool writeDepth = !sky && m_rs[D3DRS_ZWRITEENABLE];
+#ifdef FO2_QUEST
+    if (m_camera.stereo && !m_rtFlip && quest::renderScene.glass != quest::CockpitGlass::Off) {
+        // See the outside layer from behind, even on single-sided models.
+        // Test against the cabin but leave depth clear for smoke beyond the glass.
+        cull = cull == D3DCULL_CW ? D3DCULL_CCW : D3DCULL_CW;
+        writeDepth = false;
+    }
+#endif
     if (cull == D3DCULL_NONE) {
         glDisable(GL_CULL_FACE);
     } else {
@@ -3773,7 +3782,7 @@ void IDirect3DDevice9GLES::applyRenderStates() {
     const bool depth = !sky && m_rs[D3DRS_ZENABLE] != D3DZB_FALSE && m_currentDepthBuffer != nullptr;
     if (depth) glEnable(GL_DEPTH_TEST); else glDisable(GL_DEPTH_TEST);
     glDepthFunc(convertCompareFunc(static_cast<D3DCMPFUNC>(m_rs[D3DRS_ZFUNC])));
-    glDepthMask(!sky && m_rs[D3DRS_ZWRITEENABLE] ? GL_TRUE : GL_FALSE);
+    glDepthMask(writeDepth ? GL_TRUE : GL_FALSE);
 
     float bias, slope;
     std::memcpy(&bias, &m_rs[D3DRS_DEPTHBIAS], 4);
@@ -4078,7 +4087,12 @@ bool IDirect3DDevice9GLES::prepareDraw(const void* upData, UINT upStride, INT ba
         glUseProgram(lp->program);
         m_currentProgram = lp;
     }
-    m_pipelineManager.commitShaderConstants(*lp);
+#ifdef FO2_QUEST
+    if (m_camera.stereo && !m_rtFlip && programmableVS && quest::renderScene.glass == quest::CockpitGlass::Whole)
+        quest::commitGlassConstants(m_pipelineManager, *lp);
+    else
+#endif
+        m_pipelineManager.commitShaderConstants(*lp);
 
     const float flip = m_rtFlip ? -1.0f : 1.0f;
     if (lp->vpFlipLoc != -1 && lp->lastFlip != flip) { glUniform1f(lp->vpFlipLoc, flip); lp->lastFlip = flip; }

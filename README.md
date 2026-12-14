@@ -11,7 +11,7 @@ Switch to the driver’s seat with **X**, look through the side window as a riva
 The port is experimental. Testing on Quest 3 has covered career races, single races and stunt events. Performance varies with the track, the number of cars and the selected resolution.
 
 - Races run in stereo with head tracking in both cockpit and external views. Menus appear on a virtual screen.
-- In the cockpit, the driver's hands follow the steering wheel as you steer with the left stick. The view uses the driver's seating position in each car.
+- In the cockpit, the driver's hands follow the steering wheel as you steer with the left stick. The view uses the driver's seating position in each car. The windows reflect the sky and show cracks after impacts.
 - The triggers give you independent analog throttle and brake control. You can remap driving actions in the game.
 - You can adjust resolution, refresh rate, the FPS counter and the race HUD from the pause menu. Up to 8× anisotropic filtering keeps road textures clearer in the distance.
 - The original PC game hides the wheels on distant cars while their bodies are still visible. The Quest port keeps the wheels visible without increasing the overall draw distance.
@@ -77,10 +77,12 @@ Open **Options → Game Options** from the main menu or **VR Display** from the 
 
 Set **Race HUD** to **Off** to hide the gauges, map and position in any camera view, even on the starting grid. The countdown, pause menu and results stay visible. The setting carries over to the next session. **FPS Counter** works independently.
 
-| Headset | Default resolution per eye | Refresh rate | FPS counter | Race HUD |
-|---|---:|---:|---|---|
-| Quest 2 | 1832 × 1920 | 72 Hz | Off | On |
-| Quest 3 | 2064 × 2208 | 72 Hz | Off | On |
+**Cockpit Glass** shows the car's windows with light reflections, tint and crash damage. Turn it off to hide the glass from the driver's seat. Other cameras and rival cars keep their usual windows.
+
+| Headset | Default resolution per eye | Refresh rate | FPS counter | Race HUD | Cockpit Glass |
+|---|---:|---:|---|---|---|
+| Quest 2 | 1832 × 1920 | 72 Hz | Off | On | On |
+| Quest 3 | 2064 × 2208 | 72 Hz | Off | On | On |
 
 Start at **72 Hz**. The refresh rate sets the display target. The optional FPS counter shows how many new frames the game actually renders each second. If a busy race feels uneven, lower the resolution one step and check the counter again. **Reset to Defaults** restores the settings above along with the game's other defaults.
 
@@ -97,7 +99,7 @@ For build instructions, renderer details, frame timing and diagnostic captures, 
 
 Special thanks to **[badcats72](https://github.com/badcats72)**, author of [FlatOut 2 for PortMaster](https://github.com/badcats72/flatout2-portmaster). Their work recompiling the PC game for ARM64 and translating Direct3D 9 to OpenGL ES made this standalone Quest port possible. The [original PortMaster README](https://github.com/badcats72/flatout2-portmaster/blob/a806cde5e42762fd3c9b836b2b988521303c7c2d/README.md) covers the Linux handheld version.
 
-Thanks to **[Ivan Filatov (Saikava)](https://github.com/Saikava/flatout2-vr)** for the PC VR mod's cockpit research, eye placement and steering animation smoothing.
+Thanks to **[Ivan Filatov (Saikava)](https://github.com/Saikava/flatout2-vr)** for the PC VR mod's cockpit research, eye placement, steering animation smoothing and window rendering.
 
 The port also builds on the [NFSU2 recompilation runtime](https://github.com/manuelpllull/nfsu2-recompiled-r36s), [pcrecomp](https://github.com/sp00nznet/pcrecomp), MojoShader and OpenXR.
 
