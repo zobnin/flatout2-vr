@@ -87,6 +87,8 @@ The car and the camera use the same simulation tick. The sky dome uses the track
 
 The original game hides the wheels when the camera-scaled distance exceeds 50. On Quest, distant cars keep their last visible tire mesh. Body detail, tire shadows and overall draw distance follow their existing rules.
 
+FlatOut 2 aligns leaf clusters and distant tree sprites with the camera's horizontal viewing direction. Before each vertex buffer unlock at `0x554E5D` and `0x555938`, the port turns each upright quad toward the game camera position before head tracking. Both eyes see the same geometry. To check this on a forest track, stop beside a tree, turn your head and lean sideways. The leaves should stay aligned with the branches as you look around. Driving past the tree still changes the angle of the sprites.
+
 ### Cockpit
 
 The port samples the local driver's straight-ahead pose to locate the eyes relative to the seat. It keeps that offset fixed as the car moves, so the driver's steering animation cannot make the view sway. The `Cockpit eye from seat` log reports the offset in metres. The cockpit uses a 5 cm near plane for visibility tests to match the eye projection.
@@ -102,6 +104,8 @@ Car resets, **Retry Race** fades and white flashes fill both eyes. The port mark
 FlatOut builds spark strips on the CPU. For this batch the port projects every point along the physical trail with the current tracked view. The game's normal camera history is untouched. The translator also preserves the forward copy that repeats the final vertex pair of short sparks. The log reports `Using tracked sky projection` and `Using tracked camera for spark trails` when the respective paths first run.
 
 Fire and smoke use a separate batch of indexed quads. Each sprite faces the centre between the eyes and keeps the game's animated texture coordinates and colour. Its angular size is limited as the player passes through it. The `Tracked particle quads` log counts processed sprites and those limited near the viewer.
+
+For the 22 light effects with `Oriented=0`, each halo faces the game camera position before head tracking. At `0x597D7E` the port replaces the local camera axes for one halo and removes the rotation caused by its position on screen. At `0x597F26` it restores the axes for the next visibility test. The game still controls size, brightness, blinking and timed rotation. The 22 directional effects, including headlights and guide arrows, skip both hooks. To check on Quest, stop near a streetlight and tilt your head. The glow should stay aligned with the lamp.
 
 The sky faces, light halos, indexed particles and HUD share a dynamic vertex buffer. During stereo rendering the GLES backend submits their 24-byte vertices and 16-bit indices directly from the render thread's CPU copies. This keeps later updates to the same GPU buffer from changing queued draws. Static track geometry keeps its original GPU buffers. To check for intermittent corruption, compare consecutive frames while driving past the fire rings in High Jump and looking up towards the sunset in Farmlands 3.
 

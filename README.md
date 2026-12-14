@@ -15,6 +15,7 @@ The port is experimental. Testing on Quest 3 has covered career races, single ra
 - The triggers give you independent analog throttle and brake control. You can remap driving actions in the game.
 - You can adjust resolution, refresh rate, the FPS counter and the race HUD from the pause menu. Up to 8× anisotropic filtering keeps road textures clearer in the distance.
 - The original PC game hides the wheels on distant cars while their bodies are still visible. The Quest port keeps the wheels visible without increasing the overall draw distance.
+- Tree canopies and the glow around streetlights stay in place when you turn your head or lean to look out of the car.
 - The headset installer reads Steam and GOG files directly from local storage and checks them before installation.
 
 ## Install on Quest

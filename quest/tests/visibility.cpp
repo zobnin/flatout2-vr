@@ -16,6 +16,71 @@ static Point transform(const Matrix& m, Point p) {
 
 static void closeTo(float a, float b) { assert(std::abs(a-b) < 1e-4f); }
 
+static void testTrees() {
+    using namespace quest::particles;
+    const XrVector3f origin{7, 2, -8};
+    const XrVector3f centres[] = {{7,5,2}, {17,6,-8}, {1,7,-16}, {7,8,-8}};
+    // The right axis of each tree is independent of the batch's head yaw,
+    // including the tree beside the car and the one directly overhead.
+    const XrVector3f expected[] = {{1,0,0}, {0,0,-1}, {-.8f,0,.6f}, {1,0,0}};
+    for (int degrees = -180; degrees <= 180; degrees += 5) {
+        const float yaw = degrees * .017453293f;
+        const XrVector3f axis{std::cos(yaw), 0, -std::sin(yaw)};
+        Quad trees[4]{};
+        for (int i = 0; i < 4; ++i) {
+            for (int j = 0; j < 4; ++j) {
+                const float offset = j == 0 || j == 3 ? -2.f : 2.f;
+                trees[i].v[j] = {{centres[i].x + axis.x * offset, centres[i].y + (j < 2 ? 3 : -3),
+                                  centres[i].z + axis.z * offset},
+                                 0xaabbcc00u + j, j * .25f, i * .125f};
+            }
+        }
+        orientTrees(origin, axis, trees, 4);
+        for (int i = 0; i < 4; ++i) {
+            for (int j = 0; j < 4; ++j) {
+                const auto& v = trees[i].v[j];
+                const float offset = j == 0 || j == 3 ? -2.f : 2.f;
+                closeTo(v.position.x, centres[i].x + expected[i].x * offset);
+                closeTo(v.position.z, centres[i].z + expected[i].z * offset);
+                assert(v.position.y == centres[i].y + (j < 2 ? 3 : -3));
+                assert(v.colour == 0xaabbcc00u + j && v.u == j * .25f && v.v == i * .125f);
+            }
+        }
+        // Driving alongside the first tree changes its bearing by 90 degrees.
+        orientTrees({-3, 2, 2}, expected[0], trees, 1);
+        closeTo(trees[0].v[0].position.x, 7);
+        closeTo(trees[0].v[0].position.z, 4);
+        closeTo(trees[0].v[1].position.z, 0);
+    }
+}
+
+static void testFlares() {
+    using namespace quest::particles;
+    FlareAxes axes{};
+    assert(!flareAxes({}, axes));
+    assert(!flareAxes({NAN, 0, 1}, axes));
+    for (XrVector3f ray : {XrVector3f{0,0,1}, {1,0,0}, {-.48f,.6f,-.64f},
+                          {0,1,0}, {0,-1,0}, {.0001f,1,0}}) {
+        assert(flareAxes(ray, axes));
+        const XrVector3f right{axes[0], axes[1], axes[2]};
+        const XrVector3f up{axes[4], axes[5], axes[6]};
+        closeTo(lengthSquared(right), 1);
+        closeTo(lengthSquared(up), 1);
+        // Unit axes keep both dimensions, even for a non-square flare.
+        // The game's rotation axis also has to agree with the winding.
+        const auto normal = cross(right, up);
+        closeTo(normal.x, ray.x);
+        closeTo(normal.y, ray.y);
+        closeTo(normal.z, ray.z);
+        assert(axes[8] == ray.x && axes[9] == ray.y && axes[10] == ray.z);
+        assert(axes[3] == 0 && axes[7] == 0 && axes[11] == 0);
+        if (std::abs(ray.y) < .99f) {
+            closeTo(right.y, 0);
+            assert(up.y > 0);
+        }
+    }
+}
+
 static void testSprites() {
     using namespace quest::particles;
     Matrix seat = {1,0,0,0, 0,1,0,0, 0,0,1,0, 0,0,0,1};
@@ -44,6 +109,8 @@ static void testSprites() {
 }
 
 int main() {
+    testTrees();
+    testFlares();
     testSprites();
     Camera camera{};
     camera.fov[0] = {-.99f, .78f, .9f, -.87f};

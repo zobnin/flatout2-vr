@@ -1961,7 +1961,9 @@ extern "C" void recomp_hook(uint32_t va){
         pauseSliderHook(va);
         return;
     }
-    if(va==0x004C9F7Eu || va==0x004CBCF0u || va==0x0059964Cu || va==0x004CA0FDu ||
+    const bool treeBatch = va == 0x00554E5D || va == 0x00555938;
+    const bool flare = va == 0x00597D7E || va == 0x00597F26;
+    if(treeBatch || flare || va==0x004C9F7Eu || va==0x004CBCF0u || va==0x0059964Cu || va==0x004CA0FDu ||
        va==0x0058F06Fu || va==0x0059F2DBu || va==0x0058B03Eu || va==0x004C9D28u){
         static thread_local quest::CameraEdit edit;
         static thread_local quest::SceneView view;
@@ -1980,6 +1982,36 @@ extern "C" void recomp_hook(uint32_t va){
                 reported = true;
                 NFS_RUNTIME_LOG(ANDROID_LOG_INFO, "FO2VR", "Using stable far plane for tracked scenery");
             }
+        } else if (flare) {
+            if (!edit.camera || ptr(read32(g_ebp + 0xc), 0x108) != edit.camera) return;
+            // Only Oriented=0 reaches this block. 597A40 copies the camera
+            // matrix to the stack once for the whole batch. Replace just
+            // its axes for one light, through the spin and depth calculations.
+            quest::particles::FlareAxes axes;
+            void* local = ptr(g_esp + 0x130, sizeof axes);
+            if (va == 0x00597F26) {
+                std::memcpy(local, edit.camera + 0x80, sizeof axes);
+                return;
+            }
+            XrVector3f ray;
+            std::memcpy(&ray, ptr(g_esp + 0x18, sizeof ray), sizeof ray);
+            if (!quest::particles::flareAxes(ray, axes)) return;
+            std::memcpy(local, axes.data(), sizeof axes);
+            // Suppress only the extra rotation based on screen position.
+            // The engine still applies RotationSpeed and the animation clock.
+            std::memset(ptr(g_esp + 0x88, sizeof ray), 0, sizeof ray);
+        } else if (treeBatch) {
+            if (!edit.camera) return;
+            // 5548A0 (leaves) and 554FA0 (distant trees) advance different
+            // stack locals to the end of the lock. Both use the same draw
+            // descriptor and unit right vector. Reflections use 556610.
+            const uint32_t vertices = read32(0x0069D32C) & 0xffff;
+            const uint32_t end = read32(g_ebp + (va == 0x00554E5D ? 0x54 : 0x48));
+            const uint32_t bytes = vertices * sizeof(quest::particles::Vertex);
+            if (!vertices || vertices % 4 || end < bytes || !memory->writable(end - bytes, bytes)) return;
+            XrVector3f right;
+            std::memcpy(&right, ptr(0x008DD454, sizeof right), sizeof right);
+            quest::particles::orientTrees(view.sample.gamePosition, right, ptr(end - bytes, bytes), vertices / 4);
         } else if (va == 0x0059F2DB) {
             // 59ED70 advances both pointers once per quad. Limit changes
             // to this lock, before Unlock queues a copy for the GL thread.

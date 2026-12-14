@@ -41,6 +41,12 @@
 # The sky dome builds its own projection from the flat-screen FOV.
 0x0059964C override the sky projection before binding it
 0x004CA0FD restore normal stereo mapping after the sky draw
+# The two tree batches build upright world-space quads before unlocking the buffer.
+0x00554E5D orient the individual leaf clusters toward the untracked camera position
+0x00555938 orient the distant tree sprites toward the same position
+# Only non-oriented light flares borrow the camera axes in 597A40.
+0x00597D7E face the flare toward the game camera after visibility testing
+0x00597F26 restore the local camera basis for the next light
 # Spark ribbons are built on the CPU from a history of flat camera matrices.
 0x0058F06F supply the tracked render camera for the spark batch
 # Fire and smoke use an indexed quad batch, separate from the spark strips.
