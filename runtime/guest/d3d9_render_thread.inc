@@ -29,7 +29,7 @@ extern "C" void d3d9NoteGameThread();
 namespace rt {
 enum Op:uint16_t {OpDevice,OpAddRef,OpRelease,OpStateBlock,OpSync,OpFunction,OpRefDelta,OpBufferUpdate,OpTexUpload,OpInstancedDraw,OpSurfaceUpload
 #ifdef FO2_QUEST
-    ,OpSceneView,OpViewportFade
+    ,OpSceneView,OpViewportFade,OpCarClip
 #endif
 };
 struct SyncSlot {uint32_t token=0;const uint32_t* args=nullptr;uint32_t count=0;uint32_t result=0;std::exception_ptr error;std::function<void()> fn;std::atomic<bool> done{false};};
@@ -302,6 +302,7 @@ void exec(const Cmd& c){
         quest::setRenderScene(view);
         break;}
     case OpViewportFade:quest::viewportFade=c.a[0]!=0;break;
+    case OpCarClip:quest::renderScene.clip=static_cast<quest::CarClip>(c.a[0]);break;
 #endif
     case OpDevice:execDevice(c);break;
     case OpAddRef:static_cast<IUnknown*>(c.obj)->AddRef();break;
@@ -1197,6 +1198,13 @@ void quest::queueViewportFade(bool active){
     rt::Cmd cmd{};
     cmd.op=rt::OpViewportFade;
     cmd.a[0]=active;
+    rt::push(cmd);
+}
+void quest::queueCarClip(CarClip clip){
+    if(!rt::enabled){renderScene.clip=clip;return;}
+    rt::Cmd cmd{};
+    cmd.op=rt::OpCarClip;
+    cmd.a[0]=static_cast<uint32_t>(clip);
     rt::push(cmd);
 }
 #endif

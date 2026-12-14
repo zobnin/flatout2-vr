@@ -17,6 +17,7 @@ struct EyeSize {
     int y(int pixel) const { return h == height ? pixel : int(std::lround(pixel * (double(h) / height))); }
 };
 using Matrix = std::array<float, 16>; // Column-major, as consumed by GLES.
+enum class CarClip : uint8_t { Off, Body, Cabin };
 struct SceneSample {
     XrTime displayTime{};
     XrVector3f gamePosition{};

@@ -118,6 +118,45 @@ void testView() {
     closeTo(C::load<float>(camera + 0xb0), eye->x);
     closeTo(C::load<float>(camera + 0x100), quest::nearPlane);
     closeTo(C::load<float>(camera + 0xf4), 1.5f*quest::nearPlane);
+    // The car faces +X but the tracked camera faces +Z (toward the left door).
+    // The eye is off-centre, so the two doors are at different distances.
+    cockpit.setClipVolumes(camera, view);
+    assert(view.viewToCabin == quest::Matrix{} && view.viewToBody == quest::Matrix{});
+    using quest::CarClip;
+    using quest::cockpit::Bounds;
+    store(car + C::bottomBox, Bounds{{0,0,0}, {.9f,.3f,2.f}});
+    store(car + C::topBox, Bounds{{0,.55f,-.1f}, {.63f,.21f,.7f}});
+    cockpit.setClipVolumes(camera, view);
+    quest::setRenderScene(view);
+    assert(!quest::carClipEnabled(false)); // car, driver and wheel
+    const auto inside = [&](C::Point p) {
+        const auto q = quest::cockpit::transform(quest::renderScene.clipMatrix(), p);
+        return std::abs(q[0]) < 1 && std::abs(q[1]) < 1 && std::abs(q[2]) < 1;
+    };
+    quest::renderScene.clip = CarClip::Cabin;
+    assert(quest::carClipEnabled(false) && !quest::carClipEnabled(true));
+    assert(inside({0,0,.39f}) && !inside({0,0,.41f}));
+    assert(inside({0,0,-1.19f}) && !inside({0,0,-1.21f}));
+    assert(inside({.78f,0,0}) && !inside({.79f,0,0}));
+    assert(inside({-1.41f,0,0}) && !inside({-1.42f,0,0}));
+    assert(inside({0,-.91f,0}) && !inside({0,-.93f,0}));
+    assert(inside({0,.25f,0}) && !inside({0,.27f,0}));
+
+    // Grass is hidden out to the hood and trunk tips. Smoke stays visible there.
+    assert(!inside({1.95f,0,0}) && !inside({-2.43f,0,0}));
+    quest::renderScene.clip = CarClip::Body;
+    assert(quest::carClipEnabled(false) && !quest::carClipEnabled(true));
+    assert(inside({1.95f,0,0}) && !inside({1.97f,0,0}));
+    assert(inside({-2.43f,0,0}) && !inside({-2.44f,0,0}));
+    assert(inside({1.5f,0,.49f}) && !inside({1.5f,0,.51f}));
+    assert(inside({1.5f,.25f,0}) && !inside({1.5f,.27f,0}));
+    quest::viewportFade = true;
+    assert(!quest::carClipEnabled(false));
+    quest::viewportFade = false;
+    quest::renderScene.sky = true;
+    assert(!quest::carClipEnabled(false));
+    quest::setRenderScene({});
+    assert(quest::renderScene.clip == CarClip::Off && !quest::carClipEnabled(false));
     edit.restore();
     assert(C::load<quest::Matrix>(camera + 0x80) == identity);
     assert(!std::memcmp(ptr(camera + 0xf0, sizeof frustum), frustum, sizeof frustum));
@@ -163,6 +202,10 @@ void testDraw() {
     write32(car + C::wheelNode, wheel);
     write32(car + C::ejected, 1);
     assert(!cockpit.position(camera, true));
+    quest::SceneView view;
+    view.viewToCabin = view.viewToBody = identity;
+    cockpit.setClipVolumes(camera, view);
+    assert(view.viewToCabin == quest::Matrix{} && view.viewToBody == quest::Matrix{});
     cockpit.show(car);
     assert(read32(driver + C::flags) == 0x213 && read32(wheel + C::flags) == 0x12);
     assert(!cockpit.seat.calibrated && !cockpit.weight);

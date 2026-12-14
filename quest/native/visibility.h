@@ -8,10 +8,16 @@ namespace quest {
 // The renderer may already be working on a different frame.
 struct SceneView {
     Matrix rotation{};
+    Matrix viewToBody{}, viewToCabin{}; // Zero outside the local driver's cockpit.
     XrVector3f headOffset{};
     float tanX{}, tanY{};
     SceneSample sample{};
     bool sky{};
+    CarClip clip{};
+
+    const Matrix& clipMatrix() const {
+        return clip == CarClip::Body ? viewToBody : viewToCabin;
+    }
 };
 
 // Camera-to-world rotation in OpenXR space. The two eye orientations can
@@ -188,11 +194,15 @@ struct CameraEdit {
     }
 };
 
-// Only the render thread accesses this state. Both markers travel through
+// Only the render thread accesses this state. Pass markers travel through
 // the same command queue as the draws they bracket.
 inline thread_local SceneView renderScene{};
 inline thread_local bool sceneChanged = false;
 inline thread_local bool viewportFade = false;
+inline bool carClipEnabled(bool hud) {
+    return renderScene.clip != CarClip::Off && renderScene.clipMatrix()[15] != 0 &&
+           !hud && !viewportFade && !renderScene.sky && renderScene.tanX > 0;
+}
 inline float stereoViewMode(bool hud) {
     if (viewportFade) return -1.f;
     return renderScene.sky ? 3.f : hud ? 2.f : 1.f;
@@ -203,5 +213,6 @@ inline void setRenderScene(const SceneView& scene) {
 }
 SceneView predictedScene();
 void queueScene(const SceneView& scene);
+void queueCarClip(CarClip clip);
 void queueViewportFade(bool active);
 } // namespace quest

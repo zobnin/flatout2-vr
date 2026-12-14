@@ -3913,6 +3913,27 @@ bool IDirect3DDevice9GLES::prepareDraw(const void* upData, UINT upStride, INT ba
     // ---- vertex stage ----
     // D3D9: pre-transformed vertices (XYZRHW / POSITIONT) bypass the vertex shader.
     const bool programmableVS = m_boundVS && !hasPositionT;
+    uint32_t clipKey = 0;
+#ifdef FO2_QUEST
+    if (m_camera.stereo && !m_rtFlip) {
+        bool perspective = false;
+        bool screen = hasPositionT;
+        if (programmableVS) {
+            float rows[16];
+            m_pipelineManager.getVSConstantF(0, rows, 4);
+            screen = quest::screenProjection(rows);
+            perspective = quest::perspective(rows, m_tanX, m_tanY);
+        } else if (!hasPositionT && m_projMatrix.m[2][3] != 0 &&
+                   m_projMatrix.m[0][0] && m_projMatrix.m[1][1]) {
+            m_tanX = 1.f / std::abs(m_projMatrix.m[0][0]);
+            m_tanY = 1.f / std::abs(m_projMatrix.m[1][1]);
+            perspective = true;
+        }
+        m_hud = screen || (!perspective && !m_rs[D3DRS_ZENABLE]);
+        if (quest::carClipEnabled(m_hud)) clipKey = kCarClipBit;
+    }
+#endif
+
     const ShaderVariant* vsVar = nullptr;
     GLuint vsHandle = 0;
     // attribute location for each element (-1 = unused)
@@ -3937,10 +3958,10 @@ bool IDirect3DDevice9GLES::prepareDraw(const void* upData, UINT upStride, INT ba
             }
         }
         if (instanceLayout) {
-            vsVar = m_boundVS->getVariant(bgraMask | (instanceLayout << 16) | kInstancedVariantBit);
+            vsVar = m_boundVS->getVariant(bgraMask | clipKey | (instanceLayout << 16) | kInstancedVariantBit);
             if (!vsVar || vsVar->attributes.size() >= static_cast<size_t>(m_maxAttribs)) { if (instancingUnavailable) *instancingUnavailable = true; return false; }
         } else {
-            vsVar = m_boundVS->getVariant(bgraMask);
+            vsVar = m_boundVS->getVariant(bgraMask | clipKey);
         }
         if (!vsVar) return false;
         vsHandle = vsVar->glShader;
@@ -3959,7 +3980,7 @@ bool IDirect3DDevice9GLES::prepareDraw(const void* upData, UINT upStride, INT ba
             }
         }
         if (!hasPositionT && m_rs[D3DRS_LIGHTING]) noteUnimplemented("fixed-function lighting (D3DRS_LIGHTING)");
-        vsHandle = m_pipelineManager.getFFPVertexShader(key);
+        vsHandle = m_pipelineManager.getFFPVertexShader(key | clipKey);
     }
 
     // ---- fog (D3D9 fixed-function fog after the pixel shader) ----
@@ -3987,7 +4008,7 @@ bool IDirect3DDevice9GLES::prepareDraw(const void* upData, UINT upStride, INT ba
         for (int s = 0; s < kMaxStages; ++s) {
             if (m_boundTextures[s] && m_boundTextures[s]->GetType() == D3DRTYPE_CUBETEXTURE) cubeMask |= 1u << s;
         }
-        psVar = m_boundPS->getVariant(cubeMask | (fogMode << kFogShift) | (alphaTestOn ? kAlphaTestBit : 0u));
+        psVar = m_boundPS->getVariant(cubeMask | (fogMode << kFogShift) | (alphaTestOn ? kAlphaTestBit : 0u) | clipKey);
         if (!psVar) return false;
         psHandle = psVar->glShader;
     } else {
@@ -4024,11 +4045,19 @@ bool IDirect3DDevice9GLES::prepareDraw(const void* upData, UINT upStride, INT ba
         key.push_back(m_rs[D3DRS_SPECULARENABLE] ? 1 : 0);
         key.push_back(static_cast<char>(fogMode));
         key.push_back(alphaTestOn ? 1 : 0);
+#ifdef FO2_QUEST
+        key.push_back(clipKey ? 1 : 0);
+#endif
         key.append(reinterpret_cast<const char*>(&mojoMask), sizeof mojoMask);
         auto& psCache = m_pipelineManager.ffpPSByKey;
         auto it = psCache.find(key);
-        if (it == psCache.end())
-            it = psCache.emplace(key, m_pipelineManager.getFFPPixelShader(ffpPixelSource(st, ffpStages, m_rs[D3DRS_SPECULARENABLE] != 0, fogMode, mojoMask, alphaTestOn))).first;
+        if (it == psCache.end()) {
+            auto src = ffpPixelSource(st, ffpStages, m_rs[D3DRS_SPECULARENABLE] != 0, fogMode, mojoMask, alphaTestOn);
+#ifdef FO2_QUEST
+            if (clipKey) quest::addCarClip(src);
+#endif
+            it = psCache.emplace(key, m_pipelineManager.getFFPPixelShader(src)).first;
+        }
         psHandle = it->second;
     }
 
@@ -4050,24 +4079,6 @@ bool IDirect3DDevice9GLES::prepareDraw(const void* upData, UINT upStride, INT ba
         m_currentProgram = lp;
     }
     m_pipelineManager.commitShaderConstants(*lp);
-#ifdef FO2_QUEST
-    if (m_camera.stereo && !m_rtFlip) {
-        bool perspective = false;
-        bool screen = hasPositionT;
-        if (programmableVS) {
-            float rows[16];
-            m_pipelineManager.getVSConstantF(0, rows, 4);
-            screen = quest::screenProjection(rows);
-            perspective = quest::perspective(rows, m_tanX, m_tanY);
-        } else if (!hasPositionT && m_projMatrix.m[2][3] != 0 &&
-                   m_projMatrix.m[0][0] && m_projMatrix.m[1][1]) {
-            m_tanX = 1.f / std::abs(m_projMatrix.m[0][0]);
-            m_tanY = 1.f / std::abs(m_projMatrix.m[1][1]);
-            perspective = true;
-        }
-        m_hud = screen || (!perspective && !m_rs[D3DRS_ZENABLE]);
-    }
-#endif
 
     const float flip = m_rtFlip ? -1.0f : 1.0f;
     if (lp->vpFlipLoc != -1 && lp->lastFlip != flip) { glUniform1f(lp->vpFlipLoc, flip); lp->lastFlip = flip; }
@@ -4470,11 +4481,16 @@ template<class Draw> inline void IDirect3DDevice9GLES::drawViews(Draw draw) {
             }
         }
         if (uniforms.updateView(x, y, mode)) glUniform3f(program.viewLoc, x, y, mode);
-        if (program.multiview) {
+        if (!quest::viewportFade && (program.multiview || program.carClipLoc != -1) &&
+            uniforms.updateEyes(m_eyeRevision, tracked, program.carClipLoc != -1 ? scene.clip : quest::CarClip::Off)) {
             // Both m_sceneEye and Camera::eye are tightly packed pairs of matrices.
             static_assert(sizeof(quest::Matrix) == 16 * sizeof(GLfloat));
-            if (!quest::viewportFade && uniforms.updateEyes(m_eyeRevision, tracked))
+            if (program.carClipLoc != -1)
+                glUniformMatrix4fv(program.carClipLoc, 1, GL_FALSE, scene.clipMatrix().data());
+            if (program.multiview)
                 glUniformMatrix4fv(program.eyeLoc, 2, GL_FALSE, eyes[0].data());
+        }
+        if (program.multiview) {
             draw();
             ++m_views.singlePass;
         } else {
@@ -4709,7 +4725,7 @@ bool IDirect3DDevice9GLES::drawIndexedInstanced(D3DPRIMITIVETYPE type, INT baseV
     const uint32_t perDraw = static_cast<uint32_t>(instancesPerDraw(static_cast<int>(count)));
     if (perDraw < 2) return false;
     const uint32_t layout = instanceLayoutId(registers, count);
-    if (layout > 0x7FFFu) return false;
+    if (layout > kInstanceLayoutMask) return false;
     traceDraw("DIPI", primitives);
     bool unavailable = false;
     if (!prepareDraw(nullptr, 0, baseVertex, layout, &unavailable)) return !unavailable;   // nothing to draw, as DrawIndexedPrimitive

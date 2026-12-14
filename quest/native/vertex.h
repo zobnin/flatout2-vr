@@ -1,4 +1,5 @@
 #pragma once
+#include "stereo.h"
 #include <cstdint>
 #include <string>
 #include <string_view>
@@ -10,6 +11,7 @@ struct ViewUniforms {
     float tanX{}, tanY{}, mode = -2;
     uint64_t eyeRevision = UINT64_MAX;
     bool tracked{};
+    CarClip clip{};
 
     bool updateView(float x, float y, float nextMode) {
         if (x == tanX && y == tanY && mode == nextMode) return false;
@@ -19,18 +21,25 @@ struct ViewUniforms {
         return true;
     }
 
-    bool updateEyes(uint64_t revision, bool sceneRelative) {
-        if (eyeRevision == revision && tracked == sceneRelative) return false;
+    // Scenery and smoke can use the same program in the same eye pair.
+    bool updateEyes(uint64_t revision, bool sceneRelative, CarClip volume = CarClip::Off) {
+        if (eyeRevision == revision && tracked == sceneRelative && clip == volume) return false;
         eyeRevision = revision;
         tracked = sceneRelative;
+        clip = volume;
         return true;
     }
 };
 
 // Apply the eye transform after MojoShader has finished writing clip coordinates.
 // Preserve every other output, including fog and material texture coordinates.
-inline void addEyeTransform(std::string& src) {
+inline void addEyeTransform(std::string& src, bool clipCar = false) {
     src.insert(src.find("void main()"), "uniform highp mat4 fo2Eye;\nuniform highp vec3 fo2View;\n");
+    if (clipCar) {
+        // Use the same view-space position as the eye transform, with D3D's +Z.
+        src.insert(src.find("void main()"), "uniform highp mat4 fo2CarClip;\nvarying highp vec3 fo2CarClipPos;\n");
+        src.insert(src.rfind('}'), "\n    fo2CarClipPos = (fo2CarClip * vec4(gl_Position.xy * fo2View.xy, gl_Position.w, 1.0)).xyz;\n");
+    }
     src.insert(src.rfind('}'), R"(
     if (fo2View.z > 0.5) {
         if (fo2View.z < 1.5 || fo2View.z > 2.5) {
@@ -55,6 +64,13 @@ inline void addEyeTransform(std::string& src) {
         gl_Position.xy = sign(gl_Position.xy) * gl_Position.w;
     }
 )");
+}
+
+// Interpolate the position, not the distance to the box. A single grass
+// triangle or smoke quad can cross the cabin with all vertices outside.
+inline void addCarClip(std::string& src) {
+    src.insert(src.find("void main()"), "varying highp vec3 fo2CarClipPos;\n");
+    src.insert(src.rfind('}'), "\n    if (all(lessThan(abs(fo2CarClipPos), vec3(1.0)))) discard;\n");
 }
 
 // Both the fixed function generator and the game's MojoShader translator

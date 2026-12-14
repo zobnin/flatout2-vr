@@ -1909,6 +1909,19 @@ extern "C" void recomp_hook(uint32_t va){
         cockpit.selectView(g_ebx, g_eax);
         return;
     }
+    // Mark whole passes in the main viewport. Car parts and the driver
+    // are drawn between them and can share shaders with scenery.
+    switch (va) {
+    case 0x004CA479: case 0x004CAA51: // Scenery and foliage, including grass over the hood.
+        if (cockpit.inCockpit) quest::queueCarClip(quest::CarClip::Body);
+        return;
+    case 0x004CB6AC: case 0x004CB976: // Lights and particles can originate on the hood.
+        if (cockpit.inCockpit) quest::queueCarClip(quest::CarClip::Cabin);
+        return;
+    case 0x004CA614: case 0x004CB5DF: case 0x004CB848: case 0x004CBAFE:
+        if (cockpit.inCockpit) quest::queueCarClip(quest::CarClip::Off);
+        return;
+    }
     if (va == 0x00431421) {
         // The loader puts 50.0f in EBX for the empty final LOD of tire_fl,
         // tire_fr, tire_rl and tire_rr. Keep the last real mesh until normal
@@ -2089,6 +2102,7 @@ extern "C" void recomp_hook(uint32_t va){
             const auto* eye = cockpit.position(camera, inside);
             if(camera && edit.begin(ptr(camera,0x108),view,eye)){
                 view.sample.gamePosition={edit.seat[12],edit.seat[13],edit.seat[14]};
+                cockpit.setClipVolumes(camera, view);
                 quest::queueScene(view);
                 static thread_local bool reported=false;
                 if(!reported){

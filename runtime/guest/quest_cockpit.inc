@@ -6,6 +6,8 @@ struct QuestCockpit {
     using Arms = quest::cockpit::Arms;
     static constexpr uint32_t localCount = 0x006B21D8, localPlayer = 0x006B21F8, playerCar = 0x33C;
     static constexpr uint32_t carMatrix = 0x1B0, seatLocation = 0x1C78;
+    // 433D09 and 433EA9 convert CollisionBottom/Top to local centre and half extents.
+    static constexpr uint32_t bottomBox = 0xE8, topBox = 0x100;
     static constexpr uint32_t ragdoll = 0x2A90, ejected = ragdoll + 0x20;
     static constexpr uint32_t driverNode = ragdoll + 0x30, wheelNode = 0x32F0;
     static constexpr uint32_t pose = ragdoll + 0x50;
@@ -63,6 +65,19 @@ struct QuestCockpit {
         inCockpit = true;
         eye = seat.eye(load<Matrix>(car + carMatrix), load<Point>(car + seatLocation));
         return &eye;
+    }
+
+    void setClipVolumes(uint32_t camera, quest::SceneView& view) const {
+        if (!inCockpit) {
+            view.viewToBody = view.viewToCabin = {};
+            return;
+        }
+        using quest::cockpit::Bounds;
+        static_assert(sizeof(Bounds) == topBox - bottomBox);
+        const auto basis = load<Matrix>(car + carMatrix), tracked = load<Matrix>(camera + 0x80);
+        const auto bottom = load<Bounds>(car + bottomBox), top = load<Bounds>(car + topBox);
+        view.viewToBody = quest::cockpit::clipTransform(basis, tracked, bottom, top, quest::CarClip::Body);
+        view.viewToCabin = quest::cockpit::clipTransform(basis, tracked, bottom, top, quest::CarClip::Cabin);
     }
 
     // PoseDriver passes (animation, driver, normalized steering, matrices)

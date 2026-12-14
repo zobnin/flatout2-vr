@@ -2,6 +2,7 @@
 #include "stereo.h"
 #include "vertex.h"
 #include "visibility.h"
+#include "cockpit.h"
 #include "anisotropy.h"
 #include "handoff.h"
 #include "fps.h"
@@ -157,6 +158,78 @@ static void testPacing(EGLDisplay display, EGLConfig config, EGLContext share) {
     std::cout << "FPS windows, shared texture and pose, timeout and shutdown passed\n";
 }
 
+static GLuint linkProgram(const std::string& vs, const std::string& fs) {
+    GLuint program = glCreateProgram();
+    for (GLuint shader : {compile(GL_VERTEX_SHADER, vs), compile(GL_FRAGMENT_SHADER, fs)}) {
+        glAttachShader(program, shader);
+        glDeleteShader(shader);
+    }
+    glBindAttribLocation(program, 0, "pos");
+    glLinkProgram(program);
+    GLint linked = 0;
+    glGetProgramiv(program, GL_LINK_STATUS, &linked);
+    assert(linked);
+    return program;
+}
+
+static void testCarClip(std::string vs, std::string fs) {
+    addEyeTransform(vs, true);
+    addCarClip(fs);
+    const auto mv = multiviewSource(fs, false);
+    assert(mv.find("in highp vec3 fo2CarClipPos;") != std::string::npos);
+    assert(multiviewSource(vs, true).find("out highp vec3 fo2CarClipPos;") != std::string::npos);
+    const auto program = linkProgram(vs, fs);
+    glUseProgram(program);
+    // Driver 25 cm left of centre in a one-metre-wide cabin.
+    const Matrix car{1,0,0,0, 0,1,0,0, 0,0,1,0, 10,2,5,1};
+    auto camera = car;
+    camera[12] -= .25f;
+    const auto clipLoc = glGetUniformLocation(program, "fo2CarClip");
+    assert(clipLoc != -1);
+    glUniform3f(glGetUniformLocation(program, "fo2View"), 1.25f, 1.5f, 1);
+    glClearColor(0, 0, 0, 1);
+    glEnable(GL_BLEND);
+    glBlendFunc(GL_SRC_ALPHA, GL_ONE_MINUS_SRC_ALPHA);
+    const float a = std::atan(1.f);
+    ViewUniforms uniforms;
+    for (auto clip : {CarClip::Body, CarClip::Cabin}) {
+        const auto box = cockpit::clipTransform(car, camera, {{0,0,0}, {.7f,.4f,2}},
+                                                {{0,.2f,0}, {.33f,.2f,.6f}}, clip);
+        // Both passes share a program and eye revision.
+        assert(uniforms.updateEyes(1, true, clip));
+        glUniformMatrix4fv(clipLoc, 1, GL_FALSE, box.data());
+        assert(!uniforms.updateEyes(1, true, clip));
+        const bool scenery = clip == CarClip::Body;
+        const float alpha = scenery ? 1.f : .5f;
+        glUniform4f(glGetUniformLocation(program, "colour"), 1, 1, 1, alpha);
+        for (float lean : {0.f, .2f}) for (float z : {.8f, 1.2f, 2.17f, 2.19f}) {
+            // Cross the doors, the hood, its overhang and the road just beyond.
+            const GLfloat quad[]{-2,-2,0,z, 2,-2,0,z, -2,2,0,z, 2,2,0,z};
+            glVertexAttribPointer(0, 4, GL_FLOAT, GL_FALSE, 0, quad);
+            glClear(GL_COLOR_BUFFER_BIT);
+            for (int eye : {0, 1}) {
+                const float x = lean + (eye ? .032f : -.032f);
+                const auto m = projection({{0,0,0,1}, {x,0,0}}, {-a,a,a,-a}, {});
+                glViewport(eye*256, 0, 256, 256);
+                glUniformMatrix4fv(glGetUniformLocation(program, "fo2Eye"), 1, GL_FALSE, m.data());
+                glDrawArrays(GL_TRIANGLE_STRIP, 0, 4);
+                uint8_t row[256 * 4];
+                glReadPixels(eye*256, 128, 256, 1, GL_RGBA, GL_UNSIGNED_BYTE, row);
+                for (int i = 0; i < 256; ++i) {
+                    const float carX = -.25f + x + (i - 127.5f) * z / 128;
+                    const bool clipped = scenery ? z < 2.18f && std::abs(carX) < .7f
+                                                 : z < 1.f && std::abs(carX) < .5f;
+                    assert(std::abs(row[4*i] - (clipped ? 0.f : 255.f * alpha)) <= 1);
+                }
+            }
+        }
+    }
+    glDisable(GL_BLEND);
+    glDeleteProgram(program);
+    assert(glGetError() == GL_NO_ERROR);
+    std::cout << "GLES hood and cabin clipping, translucent effects, both eyes and leaning passed\n";
+}
+
 static void testViewportFade(GLuint program) {
     // Inset the left and top edges by a pixel to expose any uncovered seam.
     const GLfloat quad[] = {-.992f,-1,0,1, 1,-1,0,1, -.992f,.992f,0,1, 1,.992f,0,1};
@@ -226,20 +299,17 @@ int main() {
     testAnisotropy();
     testPacing(display, config, context);
     std::string vs = "#version 100\nattribute vec4 pos;\nvoid main() { gl_Position=pos; }";
+    std::string fs = "#version 100\nprecision mediump float; uniform vec4 colour;"
+                     "void main(){gl_FragColor=colour;}";
+    glEnableVertexAttribArray(0);
+    testCarClip(vs, fs);
     addEyeTransform(vs);
-    auto program = glCreateProgram();
-    glAttachShader(program, compile(GL_VERTEX_SHADER, vs));
-    glAttachShader(program,
-                   compile(GL_FRAGMENT_SHADER,
-                           "#version 100\nprecision mediump float; uniform vec4 colour;"
-                           "void main(){gl_FragColor=colour;}"));
-    glBindAttribLocation(program, 0, "pos");
-    glLinkProgram(program);
+    assert(vs.find("fo2CarClip") == std::string::npos);
+    auto program = linkProgram(vs, fs);
     glUseProgram(program);
     glUniform4f(glGetUniformLocation(program, "colour"), 1, 1, 1, 1);
     GLfloat vertices[] = {-.1f, -.1f, 0, 1, .1f, -.1f, 0, 1, 0, .1f, 0, 1};
     glVertexAttribPointer(0, 4, GL_FLOAT, GL_FALSE, 0, vertices);
-    glEnableVertexAttribArray(0);
     auto draw = [&](int eye, float mode, float headX, bool turned = false) {
         glViewport(eye * 256, 0, 256, 256);
         const float a = std::atan(1.f);

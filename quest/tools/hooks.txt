@@ -4,6 +4,16 @@
 0x004C9D28 after SetCarView, show the seated driver and steering wheel for this view
 0x0058B03E stabilize the far clip plane and object visibility before both world traversals
 0x004CBCF0 after drawing and restoring the player's zoom
+# Clip scenery around the body and effects around the cabin. Each pair
+# brackets complete passes of the main view, including their empty paths.
+0x004CA479 begin static scenery after the terrain
+0x004CA614 end static scenery before car bodies
+0x004CAA51 begin foliage and transparent scenery after shadows
+0x004CB5DF end scenery before transparent car parts
+0x004CB6AC begin flares and lights
+0x004CB848 end lights before car windows
+0x004CB976 begin smoke, sparks and sprites
+0x004CBAFE end sprites before postprocessing
 # Capture the adjacent steering pose before the game samples the current one.
 0x0057CA2F local driver's animation, after all four arguments are on the stack
 # The tire loader appends a null mesh to each of the four wheel LOD lists.

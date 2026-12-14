@@ -14,6 +14,52 @@ inline Point transform(const Matrix& m, const Point& p) {
     return out;
 }
 
+// FlatOut stores both collision boxes relative to the car's physics origin.
+struct Bounds {
+    Point centre, half;
+};
+
+// Map the game's tracked view (+Z forward) to a unit box around the car or cabin.
+// Work before the eye transform so both eyes cut the same surface, even
+// when the player leans or the game camera looks back.
+inline Matrix clipTransform(const Matrix& car, const Matrix& camera,
+                            const Bounds& bottom, const Bounds& top, CarClip clip) {
+    if (clip == CarClip::Off) return {};
+    // The upper collision box starts at the window sills. Extend it to
+    // the floor and allow for the doors and the slope of the windscreens.
+    // Limit the footprint to the body, including on cars with a short rear.
+    constexpr Point margin{.17f, .12f, .40f};
+    Matrix result{};
+    for (int i = 0; i < 3; ++i) {
+        if (!(top.half[i] > 0 && top.half[i] < 10 && bottom.half[i] > 0 && bottom.half[i] < 10))
+            return {};
+        float lo = bottom.centre[i] - bottom.half[i];
+        float hi = top.centre[i] + top.half[i] + margin[i];
+        if (i != 1 && clip == CarClip::Body) {
+            // Keep grass out across the full footprint up to roof height.
+            // Stock hoods and trunks can overhang the collision box by 17 and 22 cm.
+            if (i == 2) lo -= .22f;
+            hi = bottom.centre[i] + bottom.half[i] + (i == 2 ? .18f : 0.f);
+        } else if (i != 1) {
+            lo = std::max(lo, top.centre[i] - top.half[i] - margin[i]);
+            hi = std::min(hi, bottom.centre[i] + bottom.half[i]);
+        }
+        if (!(hi > lo)) return {};
+        const float scale = 2.f / (hi - lo);
+        // Inverse rigid car transform times the camera-to-world basis.
+        for (int j = 0; j < 3; ++j) {
+            const float axis = car[4*i+j] * scale;
+            for (int k = 0; k < 3; ++k)
+                result[4*k+i] += axis * camera[4*k+j];
+            result[12+i] += axis * (camera[12+j] - car[12+j]);
+        }
+        result[12+i] -= .5f * (hi + lo) * scale;
+        if (!std::isfinite(result[12+i])) return {};
+    }
+    result[15] = 1;
+    return result;
+}
+
 // Cache only the offset in car space. The driver's animation moves the
 // head slightly during turns, but only the headset should move the eyes.
 struct Seat {

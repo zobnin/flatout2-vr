@@ -95,6 +95,12 @@ The port samples the local driver's straight-ahead pose to locate the eyes relat
 
 FlatOut 2 normally hides the driver, steering wheel and windows in the interior view. The Quest port temporarily shows the driver and wheel, keeps the glass hidden and shrinks the driver's head into the collar for the cockpit draw. It interpolates the four arm bones between adjacent frames of the game's steering animation. The original pose, visibility flags and camera are restored after drawing. Steering input, physics and game files are unchanged.
 
+In cockpit view, grass and other scenery are clipped across the whole car up to roof height. The footprint follows the lower collision box (`+0xE8`) with 18 cm extra at the front and 22 cm at the rear to cover the hood and trunk overhangs.
+
+Light halos, smoke and sparks are clipped only inside the cabin so engine smoke stays visible above the hood. The cabin extends from the upper collision box (`+0x100`) down to the floor, with 17 cm for the doors and 40 cm at each end for sloping glass, capped at the lower body's edges. Both boxes include 12 cm above the roof.
+
+Four pairs of hooks in the main view select the box for each pass. The vertex shader transforms each point from the tracked camera into box coordinates before applying either eye pose. The fragment shader discards only the part inside the box. The car, driver, HUD and external cameras use their original shaders. To check it, drive through tall grass and a smoke cloud. Check that grass stays clear of the hood but remains visible beside the car. Lean towards a side window, look back and switch to a chase camera.
+
 On the headset, press **X** to cycle through the five original views in order — two chase views, bumper, hood and cockpit. Switch views while turning, steer slowly through the centre and check both locks. Lean forward and look back to check for head geometry. Check the outside view again after a crash and a reset.
 
 ### Effects and textures
