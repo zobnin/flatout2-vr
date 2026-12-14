@@ -27,6 +27,7 @@ public final class InstallerActivity extends Activity {
     private LinearLayout files;
     private Button play, cancel;
     private final Runnable refresh = this::render;
+    private final Runnable updateRefresh = this::renderUpdate;
 
     // Survive panel recreation and temporary switches to the system picker.
     // The worker holds the application context only, never the activity.
@@ -65,11 +66,10 @@ public final class InstallerActivity extends Activity {
             File dir = new File(media[0], "Import");
             if (dir.isDirectory() || dir.mkdirs()) inbox = dir;
         }
-        if (state == null && job == null && base != null && !getIntent().getBooleanExtra(SHOW_INSTALLER, false)
-                && GameImport.canAutoLaunch(base)
-                && Sources.inbox(inbox).isEmpty()) {
-            launch();
-            return;
+        if (state == null && job == null && AppUpdate.current == null && base != null
+                && !getIntent().getBooleanExtra(SHOW_INSTALLER, false)) {
+            if (AppUpdate.enabled(this)) AppUpdate.current = new AppUpdate(this);
+            else if (autoLaunch()) return;
         }
         setContentView(R.layout.installer);
         title = findViewById(R.id.title);
@@ -86,11 +86,23 @@ public final class InstallerActivity extends Activity {
         });
         findViewById(R.id.file).setOnClickListener(view -> pick(FILE));
         findViewById(R.id.folder).setOnClickListener(view -> pick(DIRECTORY));
-        if (job == null && base != null) start(null);
+        AppUpdate update = AppUpdate.current;
+        if (update != null) {
+            findViewById(R.id.update).setOnClickListener(view -> update.download());
+            findViewById(R.id.later).setOnClickListener(view -> update.dismiss(false));
+            findViewById(R.id.skip).setOnClickListener(view -> update.dismiss(true));
+        } else if (job == null && base != null) start(null);
+    }
+
+    private boolean autoLaunch() {
+        if (base == null || !GameImport.canAutoLaunch(base) || !Sources.inbox(inbox).isEmpty()) return false;
+        launch();
+        return true;
     }
 
     private void launch() {
         Intent game = new Intent(this, GameActivity.class).setAction(Intent.ACTION_MAIN)
+                .putExtra(GameActivity.CHECKED, true)
                 .addCategory("com.oculus.intent.category.VR").addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
         startActivity(game);
         finishAndRemoveTask();
@@ -153,16 +165,14 @@ public final class InstallerActivity extends Activity {
                     }
                 }
             } catch (GameImport.Failure e) {
-                int reason;
                 switch (e.reason) {
-                    case SPACE: reason = R.string.nospace; break;
-                    case INVALID: reason = R.string.wrong; break;
-                    case MISSING: reason = R.string.missing; break;
-                    case AMBIGUOUS: reason = R.string.ambiguous; break;
-                    case ZIP: reason = R.string.zip; break;
-                    default: reason = R.string.gog;
+                    case SPACE: current.result = context.getString(R.string.nospace); break;
+                    case INVALID: current.result = context.getString(R.string.wrong, e.getMessage()); break;
+                    case MISSING: current.result = context.getString(R.string.missing, e.getMessage()); break;
+                    case AMBIGUOUS: current.result = context.getString(R.string.ambiguous); break;
+                    case ZIP: current.result = context.getString(R.string.zip); break;
+                    default: current.result = context.getString(R.string.gog);
                 }
-                current.result = context.getString(reason, e.getMessage());
             } catch (IOException | RuntimeException e) {
                 boolean cancelled = current.phase == Job.Phase.CANCELLED;
                 if (!cancelled) Log.w("FO2Import", "Import failed", e);
@@ -177,7 +187,25 @@ public final class InstallerActivity extends Activity {
 
     @Override protected void onStart() {
         super.onStart();
-        if (message != null) render();
+        if (message != null && AppUpdate.current == null) render();
+    }
+
+    @Override protected void onResume() {
+        super.onResume();
+        if (AppUpdate.current != null) {
+            AppUpdate.current.refresh = updateRefresh;
+            renderUpdate();
+        }
+    }
+
+    @Override protected void onPause() {
+        if (AppUpdate.current != null && AppUpdate.current.refresh == updateRefresh) AppUpdate.current.refresh = null;
+        super.onPause();
+    }
+
+    @Override public void onBackPressed() {
+        if (AppUpdate.current != null) AppUpdate.current.dismiss(false);
+        else super.onBackPressed();
     }
 
     @Override protected void onStop() {
@@ -186,6 +214,57 @@ public final class InstallerActivity extends Activity {
     }
 
     private String size(long bytes) { return Formatter.formatShortFileSize(this, bytes); }
+
+    private void renderUpdate() {
+        AppUpdate update = AppUpdate.current;
+        if (update.phase == AppUpdate.Phase.CONTINUE) {
+            update.refresh = null;
+            AppUpdate.current = null;
+            getWindow().clearFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON);
+            findViewById(R.id.update_actions).setVisibility(View.GONE);
+            message.setText("");
+            if (!autoLaunch()) {
+                if (base != null) start(null);
+                else render();
+            }
+            return;
+        }
+        boolean offer = update.phase == AppUpdate.Phase.OFFER;
+        boolean download = update.phase == AppUpdate.Phase.DOWNLOADING;
+        boolean installing = update.phase == AppUpdate.Phase.INSTALLING;
+        if (download || installing) getWindow().addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON);
+        else getWindow().clearFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON);
+        findViewById(R.id.choices).setVisibility(View.GONE);
+        play.setVisibility(View.GONE);
+        cancel.setVisibility(View.GONE);
+        findViewById(R.id.update_actions).setVisibility(update.staging() ? View.GONE : View.VISIBLE);
+        findViewById(R.id.update).setVisibility(offer ? View.VISIBLE : View.GONE);
+        findViewById(R.id.skip).setVisibility(offer ? View.VISIBLE : View.GONE);
+        Button later = findViewById(R.id.later);
+        later.setText(offer ? R.string.update_later : download || installing ? android.R.string.cancel : R.string.update_continue);
+        progress.setVisibility(offer || update.phase == AppUpdate.Phase.FAILED ? View.GONE : View.VISIBLE);
+        progress.setIndeterminate(!download);
+        progress.setProgress(update.percent);
+        title.setText(R.string.update_title);
+        switch (update.phase) {
+            case CHECKING:
+                message.setText(R.string.update_checking);
+                break;
+            case OFFER:
+                message.setText(getString(R.string.update_offer, update.release.version, size(update.release.size)));
+                break;
+            case DOWNLOADING:
+                message.setText(getString(R.string.update_downloading, update.release.version, update.percent));
+                break;
+            case INSTALLING:
+                message.setText(R.string.update_confirm);
+                update.confirm(this);
+                break;
+            case FAILED:
+                message.setText(R.string.update_failed);
+                break;
+        }
+    }
 
     private void render() {
         message.removeCallbacks(refresh);

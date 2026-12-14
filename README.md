@@ -37,7 +37,11 @@ Use unmodified files from one edition. ZIPs must contain a single game folder an
 
 ### Updates and saves
 
-To update a GitHub release, install the new APK over the existing app. Locally built debug APKs use a different signing key, so Android may require you to uninstall the debug build before switching to a release. **Back up your career before uninstalling.** The headset stores profiles in `Android/data/io.github.flatout2.quest/files/gamedata/Savegame/` and VR settings in `Android/data/io.github.flatout2.quest/files/vr-display.cfg`.
+Release builds check GitHub for updates at startup. Choose **Download and install** and confirm on your headset. If prompted, allow FlatOut 2 VR to install apps. Choose **Later** to play now, or **Skip this version** to wait for the next release. You can still play offline. The check waits up to 2.5 seconds, and **Continue** skips it immediately.
+
+If you have v0.1.0 or the headset blocks installation, [download the latest APK](https://github.com/zobnin/flatout2-vr/releases/latest) and install it over the existing release. Updating in place keeps your game files, career and VR settings.
+
+Locally built debug APKs use a different signing key and skip the update check. Android may require you to uninstall the debug build before switching to a release. **Back up your career before uninstalling.** The headset stores profiles in `Android/data/io.github.flatout2.quest/files/gamedata/Savegame/` and VR settings in `Android/data/io.github.flatout2.quest/files/vr-display.cfg`.
 
 To switch editions or reinstall, close the game and copy the new folder, ZIP or BIN into `Android/media/io.github.flatout2.quest/Import/`. Open FlatOut 2 VR, select the source and confirm the replacement. This folder also works if the system file picker is unavailable. Empty it after import to go straight into VR on subsequent launches.
 

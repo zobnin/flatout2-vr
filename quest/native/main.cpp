@@ -256,7 +256,20 @@ void stopGame() {
 }
 } // namespace quest
 
+static void waitForCommand(android_app* app) {
+    android_poll_source* source{};
+    if (ALooper_pollOnce(-1, nullptr, nullptr, reinterpret_cast<void**>(&source)) >= 0 && source)
+        source->process(app, source);
+}
+
 void android_main(android_app* app) {
+    // A direct Horizon launch can redirect to the update panel before onResume.
+    // Let Android destroy that activity normally. No guest state needs resetting,
+    // and exiting the process here can race the panel's launch of the real game.
+    while (!app->window || app->activityState != APP_CMD_RESUME) {
+        waitForCommand(app);
+        if (app->destroyRequested) return;
+    }
     JNIEnv* env{};
     auto* vm = app->activity->vm;
     if (vm->AttachCurrentThread(&env, nullptr) != JNI_OK) return;
@@ -268,11 +281,7 @@ void android_main(android_app* app) {
     vm->DetachCurrentThread();
     if (!app->destroyRequested) {
         ANativeActivity_finish(app->activity);
-        while (!app->destroyRequested) {
-            android_poll_source* source{};
-            if (ALooper_pollOnce(-1, nullptr, nullptr, reinterpret_cast<void**>(&source)) >= 0 && source)
-                source->process(app, source);
-        }
+        while (!app->destroyRequested) waitForCommand(app);
     }
     // The guest reserves a fixed address range and its global state can only
     // boot once per process. Android caches destroyed activities' processes.

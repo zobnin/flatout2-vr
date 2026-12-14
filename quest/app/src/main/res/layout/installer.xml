@@ -13,6 +13,12 @@
         <ProgressBar android:id="@+id/progress" style="?android:attr/progressBarStyleHorizontal"
             android:layout_width="match_parent" android:layout_height="16dp"
             android:layout_marginBottom="14dp" android:progressTint="#FFAD39" android:max="100" />
+        <LinearLayout android:id="@+id/update_actions" android:layout_width="match_parent"
+            android:layout_height="wrap_content" android:orientation="vertical" android:visibility="gone">
+            <Button android:id="@+id/update" style="@style/ImportButton.Primary" android:text="@string/update_now" />
+            <Button android:id="@+id/later" style="@style/ImportButton" android:text="@string/update_later" />
+            <Button android:id="@+id/skip" style="@style/ImportButton" android:text="@string/update_skip" />
+        </LinearLayout>
         <Button android:id="@+id/cancel" style="@style/ImportButton" android:text="@string/cancel" />
         <Button android:id="@+id/play" style="@style/ImportButton.Primary" android:layout_marginBottom="16dp" android:text="@string/play" />
         <LinearLayout android:id="@+id/choices" android:layout_width="match_parent"

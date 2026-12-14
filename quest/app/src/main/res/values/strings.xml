@@ -1,4 +1,14 @@
 <resources>
+    <string name="update_title">App update</string>
+    <string name="update_checking">Checking GitHub for updates…</string>
+    <string name="update_offer">FlatOut 2 VR %1$s is available (%2$s). Your game files, career and settings will stay in place.</string>
+    <string name="update_now">Download and install</string>
+    <string name="update_later">Later</string>
+    <string name="update_skip">Skip this version</string>
+    <string name="update_continue">Continue</string>
+    <string name="update_downloading">Downloading FlatOut 2 VR %1$s · %2$d%%</string>
+    <string name="update_confirm">Confirm the update on your headset. If prompted, allow FlatOut 2 VR to install apps.</string>
+    <string name="update_failed">Could not update FlatOut 2 VR. Continue with the current version or install the latest APK from GitHub manually.</string>
     <string name="title">Game installation</string>
     <string name="instructions">Copy your files to Downloads on Quest. Choose your Steam or GOG game folder, a ZIP of that folder, or the GOG 1.0 (26697) -1.bin file.</string>
     <string name="choose_file">Choose BIN or ZIP</string>

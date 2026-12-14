@@ -829,7 +829,8 @@ struct Runtime {
 
 void run(android_app* app) {
     Runtime runtime;
-    bool initialized = false;
+    runtime.init(app);
+    startGame(app);
     while (!app->destroyRequested) {
         android_poll_source* source{};
         int timeout = runtime.running ? 0 : 20;
@@ -837,12 +838,6 @@ void run(android_app* app) {
             if (source) source->process(app, source);
             if (app->destroyRequested) return;
             timeout = 0;
-        }
-        if (!initialized) {
-            if (!app->window || app->activityState != APP_CMD_RESUME) continue;
-            runtime.init(app);
-            initialized = true;
-            startGame(app);
         }
         if (!runtime.events()) break;
         setGuestPaused(!app->window || app->activityState != APP_CMD_RESUME ||

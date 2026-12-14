@@ -44,6 +44,12 @@ Install Git, curl, unzip, Python 3 with venv and pip, JDK 17, Android SDK platfo
 
 The helper leaves `gamedata/Savegame` alone. Use the [headset installer to switch editions](../README.md#updates-and-saves) so it can remove archives from the previous edition.
 
+## APK updates
+
+For the [startup updater](../README.md#updates-and-saves), publish a stable GitHub release tagged `vX.Y.Z` with `FlatOut2-VR-vX.Y.Z-arm64-v8a.apk` and its matching `.apk.sha256` file. Set `versionName` to `X.Y.Z`, increase `versionCode` and keep the release signing key. The app checks the download against GitHub’s SHA-256 digest, falling back to the checksum file when the digest is absent. It verifies the package, version and signing certificate before handing the APK to Android.
+
+Run `(cd quest && ./gradlew :app:testDebugUnitTest)` for offline tests of release selection, cancellation and download integrity. To test the system prompt, launch an older release build signed with the same key on Quest. Use `adb -s DEVICE_SERIAL logcat -s FO2Update` for diagnostics.
+
 ## Display presets
 
 The main menu and pause menu share the same [VR display settings](../README.md#vr-display-settings). The headset applies changes when you leave the menu and saves them in `files/vr-display.cfg` alongside the game directory. Saved choices take precedence over device defaults. If the headset rejects a resolution or rate, the previous settings stay active. Look for `Saved VR settings` in `FO2VR`.
