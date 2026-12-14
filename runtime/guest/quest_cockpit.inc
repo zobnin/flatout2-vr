@@ -9,6 +9,8 @@ struct QuestCockpit {
     // 433D09 and 433EA9 convert CollisionBottom/Top to local centre and half extents.
     static constexpr uint32_t bottomBox = 0xE8, topBox = 0x100;
     static constexpr uint32_t ragdoll = 0x2A90, ejected = ragdoll + 0x20;
+    static constexpr uint32_t ragdollDefinition = ragdoll + 0x14;
+    static constexpr uint32_t firstSegmentBone = 0x2140, firstSegmentCentre = 0x2C + 0x30;
     static constexpr uint32_t driverNode = ragdoll + 0x30, wheelNode = 0x32F0;
     static constexpr uint32_t pose = ragdoll + 0x50;
     static constexpr uint32_t headPose = pose + quest::cockpit::headBone * sizeof(Matrix);
@@ -21,7 +23,8 @@ struct QuestCockpit {
     }
 
     bool selected{}, inCockpit{};
-    uint32_t car{}, head{};
+    uint32_t car{}, segments{};
+    Point headCentre{};
     quest::cockpit::Seat seat;
     XrVector3f eye{};
     Arms nextArms{};
@@ -36,17 +39,17 @@ struct QuestCockpit {
 
     void reset() {
         inCockpit = false;
-        car = head = 0;
+        car = segments = 0;
         seat = {};
         weight = 0;
     }
 
     void track(uint32_t current) {
-        const uint32_t segment = read32(current + ragdoll);
-        if (car == current && head == segment) return;
+        const uint32_t currentSegments = read32(current + ragdoll);
+        if (car == current && segments == currentSegments) return;
         reset();
         car = current;
-        head = segment;
+        segments = currentSegments;
     }
 
     const XrVector3f* position(uint32_t camera, bool inside) {
@@ -88,7 +91,7 @@ struct QuestCockpit {
         if (!player || rag <= ragdoll || read32(player + playerCar) != rag - ragdoll) return;
         track(rag - ragdoll);
         weight = 0;
-        if (!head || (!inCockpit && seat.calibrated)) return;
+        if (!segments || (!inCockpit && seat.calibrated)) return;
         const uint32_t anim = read32(args), node = read32(args + 4), out = read32(args + 12);
         if (!anim || !node || out != car + pose || read32(anim) != quest::cockpit::boneCount ||
             read32(anim + 4) != 0 || read32(car + ejected)) return;
@@ -100,9 +103,15 @@ struct QuestCockpit {
         // The animated head leans several centimetres at full lock. Use
         // the straight-ahead pose even when switching cameras mid-turn.
         if (!seat.calibrated) {
+            // 57BC70 initializes each physics segment from the definition's
+            // bind matrices. After ejection the live segment can still be in
+            // world space. Both eye and collar need the model-space centre.
+            const auto model = read32(car + ragdollDefinition);
+            if (!model || read32(model + firstSegmentBone) != quest::cockpit::headBone) return;
+            headCentre = load<Point>(model + firstSegmentCentre);
             samplePose(.5f);
             seat.calibrate(load<Matrix>(car + carMatrix), load<Point>(car + seatLocation),
-                           load<Matrix>(car + headPose), load<Point>(head + 0x30));
+                           load<Matrix>(car + headPose), headCentre);
             if (seat.calibrated)
                 NFS_RUNTIME_LOG(ANDROID_LOG_INFO, "FO2VR", "Cockpit eye from seat %.3f %.3f %.3f",
                                 seat.offset[0], seat.offset[1], seat.offset[2]);
@@ -173,12 +182,12 @@ struct QuestCockpit {
         if (showGlass) revealWindows();
         wheelFlags = reveal(read32(car + wheelNode));
         const uint32_t driver = read32(car + driverNode);
-        if (!driver || !head || !seat.calibrated || read32(driver + 0x118) != car + pose) return;
+        if (!driver || !segments || !seat.calibrated || read32(driver + 0x118) != car + pose) return;
         driverFlags = reveal(driver);
         bones = car + headPose;
         saved = load<UpperBody>(bones);
         auto draw = saved;
-        quest::cockpit::hideHead(draw.head, load<Point>(head + 0x30));
+        quest::cockpit::hideHead(draw.head, headCentre);
         if (weight > 0)
             for (unsigned i = 0; i < draw.arms.size(); ++i)
                 quest::cockpit::blend(draw.arms[i], nextArms[i], weight);

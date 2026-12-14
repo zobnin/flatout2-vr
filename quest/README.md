@@ -95,6 +95,8 @@ The port samples the local driver's straight-ahead pose to locate the eyes relat
 
 FlatOut 2 normally hides the driver, steering wheel and windows in the interior view. The Quest port temporarily shows the driver and wheel and shrinks the driver's head into the collar for the cockpit draw. It interpolates the four arm bones between adjacent frames of the game's steering animation. The original pose, visibility flags and camera are restored after drawing. Steering input, physics and game files are unchanged.
 
+Eye calibration and head scaling use the head centre from the skeleton's bind pose. After an ejection, the physics head can still hold its last position on the track. Using that position as the scaling pivot stretched the face across the cockpit when the driver returned to the seat.
+
 **Cockpit Glass** defaults to On and uses the sixth field of `vr-display.cfg`. After `SetCarView`, the port clears the hidden bit on the local car's window batches for this view. In the window pass, hooks at `0x5B115C` and `0x5B1161` mark each of those draws as intact or broken in the render queue. GLES draws the outward-facing layer from inside, tests depth against the cabin and skips depth writes so smoke and sparks remain visible through the glass.
 
 Intact windows use the track's environment map. The render thread mirrors the reflection vertically around eye height, reduces tint and reflection strength to 30% and scales sun glints to 9%. It restores the cached shader constants before the next draw. Broken windows keep the game's damage shader. There is no extra scene render. Blending still costs GPU time in both eyes.
@@ -107,7 +109,7 @@ Light halos, smoke and sparks are clipped only inside the cabin so engine smoke 
 
 Four pairs of hooks in the main view select the box for each pass. The vertex shader transforms each point from the tracked camera into box coordinates before applying either eye pose. The fragment shader discards only the part inside the box. The car, driver, HUD and external cameras use their original shaders. To check it, drive through tall grass and a smoke cloud. Check that grass stays clear of the hood but remains visible beside the car. Lean towards a side window, look back and switch to a chase camera.
 
-On the headset, press **X** to cycle through the five original views in order — two chase views, bumper, hood and cockpit. Switch views while turning, steer slowly through the centre and check both locks. Lean forward and look back to check for head geometry. Check the outside view again after a crash and a reset.
+On the headset, press **X** to cycle through the five original views in order — two chase views, bumper, hood and cockpit. Switch views while turning, steer slowly through the centre and check both locks. Lean forward and look back to check for head geometry. After an ejection and reset, check that the hands are visible, the view is clear and the driver looks normal in chase view.
 
 ### Effects and textures
 

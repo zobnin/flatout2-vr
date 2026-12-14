@@ -29,6 +29,8 @@ void callGuest(uint32_t fn, const std::vector<uint32_t>& args);
 using C = QuestCockpit;
 constexpr uint32_t player = 0x1000, car = 0x2000, driver = 0x8000, wheel = 0x9000;
 constexpr uint32_t head = 0xa000, camera = 0xb000, active = 0xc000, args = 0xd000, anim = 0xe000;
+constexpr uint32_t skeleton = 0x11000;
+constexpr C::Point headCentre{0,.65f,0};
 constexpr quest::Matrix identity{1,0,0,0, 0,1,0,0, 0,0,1,0, 0,0,0,1};
 void closeTo(float a, float b) { assert(std::abs(a - b) < .0001f); }
 unsigned samples{};
@@ -57,6 +59,9 @@ void testView() {
     write32(car + C::wheelNode, wheel);
     write32(driver + 0x118, car + C::pose);
     write32(car + C::ragdoll, head);
+    write32(car + C::ragdollDefinition, skeleton);
+    write32(skeleton + C::firstSegmentBone, quest::cockpit::headBone);
+    store(skeleton + C::firstSegmentCentre, headCentre);
     write32(active, 0x673ff8);
     cockpit.selectView(2, active);
     assert(!cockpit.selected);
@@ -76,7 +81,7 @@ void testView() {
     const quest::Matrix basis{0,0,-1,0, 0,1,0,0, 1,0,0,0, 10,2,5,1};
     store(car + C::carMatrix, basis);
     store(car + C::seatLocation, C::Point{-.4f,0,.2f});
-    store(head + 0x30, C::Point{0,.65f,0});
+    store(head + 0x30, headCentre);
     auto eye = cockpit.position(camera, true);
     assert(eye && !cockpit.seat.calibrated);
     closeTo(eye->x, 10.19f);
@@ -177,6 +182,8 @@ void testDraw() {
     current.fill(identity); // the game's own sample follows the hook
     store(car + C::headPose + sizeof(quest::Matrix), current);
     const auto saved = C::load<C::UpperBody>(car + C::headPose);
+    // A previous ejection left the physics head out on the track.
+    store(head + 0x30, C::Point{212,-7,389});
     write32(driver + C::flags, 0x203);
     write32(wheel + C::flags, 0x12);
     cockpit.show(car + 4, true);
@@ -185,6 +192,11 @@ void testDraw() {
     assert(read32(driver + C::flags) == 0x201 && read32(wheel + C::flags) == 0x10);
     const auto draw = C::load<C::UpperBody>(car + C::headPose);
     closeTo(draw.head[8], .01f);
+    auto collar = headCentre;
+    collar[1] -= .12f;
+    const auto before = quest::cockpit::transform(saved.head, collar);
+    const auto after = quest::cockpit::transform(draw.head, collar);
+    for (int i = 0; i < 3; ++i) closeTo(after[i], before[i]);
     for (const auto& arm : draw.arms) {
         closeTo(arm[0], std::sqrt(.5f));
         closeTo(arm[1], std::sqrt(.5f));
@@ -255,11 +267,35 @@ void testWindows() {
     assert(read32(driver + C::flags) == 0x213 && read32(wheel + C::flags) == 0x12);
     assert(!cockpit.seat.calibrated && !cockpit.weight);
 }
+
+void testReseat() {
+    // Recalibrate while the physics head still holds its world position.
+    write32(car + C::ejected, 0);
+    store(args + 8, 1.f);
+    write32(car + C::ragdollDefinition, 0);
+    cockpit.sampleArms(car + C::ragdoll, args);
+    assert(!cockpit.seat.calibrated);
+    write32(car + C::ragdollDefinition, skeleton);
+    write32(skeleton + C::firstSegmentBone, 0);
+    cockpit.sampleArms(car + C::ragdoll, args);
+    assert(!cockpit.seat.calibrated);
+    write32(skeleton + C::firstSegmentBone, quest::cockpit::headBone);
+    cockpit.sampleArms(car + C::ragdoll, args);
+    const auto eye = cockpit.position(camera, true);
+    assert(eye && cockpit.seat.calibrated);
+    closeTo(eye->x, 10.215f);
+    closeTo(eye->y, 2.70f);
+    closeTo(eye->z, 5.4f);
+    cockpit.show(car, false);
+    assert(!(read32(driver + C::flags) & C::hidden));
+    cockpit.restore();
+}
 } // namespace
 
 int main() {
     testView();
     testDraw();
     testWindows();
-    std::cout << "Cockpit view, driver animation, intact and damaged windows and draw restoration passed\n";
+    testReseat();
+    std::cout << "Cockpit view, driver animation, recovery after ejection, windows and draw restoration passed\n";
 }
