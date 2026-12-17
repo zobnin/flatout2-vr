@@ -4,7 +4,7 @@ An unofficial, standalone VR port of **FlatOut 2** for **Meta Quest 2 and Quest 
 
 Switch to the driver’s seat with **X**, look through the side window as a rival pulls alongside, or turn around to watch the pileup behind you. The original game handles the racing, damage and physics. The Quest port adds stereoscopic rendering, head tracking and Touch controls.
 
-[Installation](#install-on-quest) · [Controls](#touch-controls) · [VR settings](#vr-display-settings) · [Developer guide](quest/README.md) · [Credits](#credits)
+[Installation](#install-on-quest) · [Controls](#touch-controls) · [VR settings](#vr-display-settings) · [Developer guide](quest/README.md) · [Credits](#credits) · [Support me on Patreon](https://www.patreon.com/cw/zobnin)
 
 ## Project status
 
