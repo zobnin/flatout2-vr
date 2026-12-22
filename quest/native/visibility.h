@@ -61,6 +61,8 @@ inline SceneView sceneView(const Camera& camera) {
 // The culling basis and the final eye matrices may come from different
 // predictions. Compare the two head rotations once per tracked scene.
 inline void recordScene(Camera& camera, const SceneView& scene) {
+    // The sky can use the moon or sun direction instead of the culling pose.
+    if (scene.sky) return;
     camera.scene = scene.sample;
     Matrix rendered;
     if (!headRotation(camera, rendered)) return;

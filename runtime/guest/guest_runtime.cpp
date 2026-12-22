@@ -2019,7 +2019,8 @@ extern "C" void recomp_hook(uint32_t va){
     }
     const bool treeBatch = va == 0x00554E5D || va == 0x00555938;
     const bool flare = va == 0x00597D7E || va == 0x00597F26;
-    if(treeBatch || flare || va==0x004C9F7Eu || va==0x004CBCF0u || va==0x0059964Cu || va==0x004CA0FDu ||
+    const bool skyPass = va == 0x0059964C || va == 0x00596887 || va == 0x004CA0FD;
+    if(treeBatch || flare || skyPass || va==0x004C9F7Eu || va==0x004CBCF0u ||
        va==0x0058F06Fu || va==0x0059F2DBu || va==0x0058B03Eu || va==0x004C9D28u){
         static thread_local quest::CameraEdit edit;
         static thread_local quest::SceneView view;
@@ -2121,6 +2122,23 @@ extern "C" void recomp_hook(uint32_t va){
                     NFS_RUNTIME_LOG(ANDROID_LOG_INFO, "FO2VR", "Using tracked sky projection");
                 }
             }
+        } else if (va == 0x00596887) {
+            if (!view.sky || !edit.camera || ptr(g_esi, 0x108) != edit.camera) return;
+            // 596540 projects FlarePosition, then sizes the glow in pixels
+            // using the flat camera FOV. Use the original direction and
+            // GlowSize (converted to radians by 595600) for this draw only.
+            XrVector3f direction;
+            float diameter;
+            std::memcpy(&direction, ptr(g_ebx + 0x15c, sizeof direction), sizeof direction);
+            std::memcpy(&diameter, ptr(g_ebx + 0xa0, sizeof diameter), sizeof diameter);
+            auto disc = view;
+            if (!quest::particles::skyDiscView(disc, edit.seat, direction, diameter)) return;
+            // Fill the disc's own frustum before the flat rectangle test.
+            // Let each eye clip the edges. The stack holds right, bottom,
+            // top, left and ECX/EDX still hold the viewport dimensions.
+            const float bounds[] = {float(g_ecx), float(g_edx), 0, 0};
+            std::memcpy(ptr(g_esp + 0xc, sizeof bounds), bounds, sizeof bounds);
+            quest::queueScene(disc);
         } else if (va == 0x004CA0FD) {
             if (edit.camera && view.sky) {
                 view.sky = false;

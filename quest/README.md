@@ -85,6 +85,8 @@ For a single race viewport, the port rotates the game's camera before visibility
 
 The car and the camera use the same simulation tick. The sky dome uses the tracked frustum and an eye transform without translation. Sky geometry is clipped halfway between the depth planes with depth testing and writes disabled, so it can span the eye plane without competing with distant scenery.
 
+FlatOut draws the moon and sun as screen rectangles after the sky dome. At `0x596887` the port gives this draw a square field of view centred on the track's `FlarePosition`. The texture spans the angle specified by `GlowSize` (8° for the moon), with its top aligned to world up. Each eye projects the same four directions at infinity. To check on Quest, stop with the moon in view, tilt your head and turn until the moon reaches the edge of your vision. It should stay round and keep the same apparent size.
+
 The original game hides the wheels when the camera-scaled distance exceeds 50. On Quest, distant cars keep their last visible tire mesh. Body detail, tire shadows and overall draw distance follow their existing rules.
 
 FlatOut 2 aligns leaf clusters and distant tree sprites with the camera's horizontal viewing direction. Before each vertex buffer unlock at `0x554E5D` and `0x555938`, the port turns each upright quad toward the game camera position before head tracking. Both eyes see the same geometry. To check this on a forest track, stop beside a tree, turn your head and lean sideways. The leaves should stay aligned with the branches as you look around. Driving past the tree still changes the angle of the sprites.

@@ -81,6 +81,32 @@ static void testFlares() {
     }
 }
 
+static void testSkyDisc() {
+    using particles::skyDiscView;
+    const Matrix seat{0,1,0,0, 0,0,1,0, 1,0,0,0, 4,5,6,1};
+    SceneView sky{};
+    sky.sky = true;
+    constexpr float diameter = 8.f * .017453293f;
+    assert(!skyDiscView(sky, seat, {}, diameter));
+    assert(!skyDiscView(sky, seat, {0,1,1}, NAN));
+    // The car is banked and the light is above the horizon. Transform
+    // back to world space to check the texture stays upright in the sky.
+    for (auto q : {XrQuaternionf{0,0,0,1}, {.5f,.5f,.5f,.5f}, {.6f,0,0,.8f}}) {
+        Camera camera{};
+        camera.pose[0].orientation = camera.pose[1].orientation = q;
+        assert(headRotation(camera, sky.rotation));
+        assert(skyDiscView(sky, seat, {0,30,40}, diameter));
+        const auto world = turnCamera(seat, sky.rotation);
+        const Matrix expected{1,0,0,0, 0,.8f,-.6f,0, 0,.6f,.8f,0, 4,5,6,1};
+        for (int i = 0; i < 16; ++i) closeTo(world[i], expected[i]);
+        closeTo(2*std::atan(sky.tanX), diameter);
+        closeTo(sky.tanY, sky.tanX);
+        camera.scene.displayTime = 42;
+        recordScene(camera, sky);
+        assert(camera.scene.displayTime == 42);
+    }
+}
+
 static void testSprites() {
     using namespace quest::particles;
     Matrix seat = {1,0,0,0, 0,1,0,0, 0,0,1,0, 0,0,0,1};
@@ -111,6 +137,7 @@ static void testSprites() {
 int main() {
     testTrees();
     testFlares();
+    testSkyDisc();
     testSprites();
     Camera camera{};
     camera.fov[0] = {-.99f, .78f, .9f, -.87f};

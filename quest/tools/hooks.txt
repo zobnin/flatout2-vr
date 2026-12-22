@@ -60,6 +60,7 @@
 0x0055E727 ignore keyboard shortcuts during a Touch remap, except cancellation
 # The sky dome builds its own projection from the flat-screen FOV.
 0x0059964C override the sky projection before binding it
+0x00596887 project the moon or sun in its own sky direction before testing the screen rectangle
 0x004CA0FD restore normal stereo mapping after the sky draw
 # The two tree batches build upright world-space quads before unlocking the buffer.
 0x00554E5D orient the individual leaf clusters toward the untracked camera position

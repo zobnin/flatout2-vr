@@ -2,6 +2,7 @@
 #include "stereo.h"
 #include "vertex.h"
 #include "visibility.h"
+#include "particles.h"
 #include "cockpit.h"
 #include "dashboard.h"
 #include "anisotropy.h"
@@ -317,6 +318,53 @@ static void testDashboard(std::string vs, const std::string& fs) {
     std::cout << "GLES dashboard depth, stereo disparity, head movement and occlusion passed\n";
 }
 
+static void testSkyDisc(GLuint program) {
+    // A turned car faces +X. The moon is ahead at the start of the sweep.
+    const Matrix seat{0,0,-1,0, 0,1,0,0, 1,0,0,0, 200,7,-150,1};
+    const GLfloat quad[] = {-1,-1,0,1, 1,-1,0,1, -1,1,0,1, 1,1,0,1};
+    glVertexAttribPointer(0, 4, GL_FLOAT, GL_FALSE, 0, quad);
+    glClearColor(0, 0, 0, 1);
+    for (float degrees : {8.f, 25.f, 30.f}) {
+        const float radius = degrees * .5f * .017453293f;
+        for (float yaw : {-.68f, 0.f, .45f, .82f}) {
+            Camera camera{};
+            camera.stereo = true;
+            for (int i : {0, 1}) {
+                camera.pose[i] = {{0, std::sin(yaw/2), 0, std::cos(yaw/2)},
+                                  {i ? .19f : .126f, .08f, -.1f}};
+                camera.fov[i] = {i ? -.82f : -.98f, i ? .98f : .82f, .9f, -.9f};
+            }
+            auto disc = sceneView(camera);
+            disc.sky = true;
+            assert(particles::skyDiscView(disc, seat, {500,0,0}, 2*radius));
+            setRenderScene(disc);
+            glUniform3f(glGetUniformLocation(program, "fo2View"), disc.tanX, disc.tanY, stereoViewMode(true));
+            glClear(GL_COLOR_BUFFER_BIT);
+            for (int i : {0, 1}) {
+                glViewport(i * 256, 0, 256, 256);
+                const auto fov = camera.fov[i];
+                auto m = relativeEye(projection(camera.pose[i], fov, {}), disc.rotation);
+                glUniformMatrix4fv(glGetUniformLocation(program, "fo2Eye"), 1, GL_FALSE, m.data());
+                glDrawArrays(GL_TRIANGLE_STRIP, 0, 4);
+                uint8_t row[256 * 4];
+                glReadPixels(i * 256, 128, 256, 1, GL_RGBA, GL_UNSIGNED_BYTE, row);
+                assert(glGetError() == GL_NO_ERROR);
+                // Each eye sees a different number of pixels. The two edges
+                // must still subtend the same angle, including partial clips.
+                const float l = std::tan(fov.angleLeft), r = std::tan(fov.angleRight);
+                for (int x = 0; x < 256; ++x) {
+                    const float angle = std::atan(l + (r-l) * (x+.5f)/256);
+                    const float distance = std::abs(angle-yaw);
+                    if (std::abs(distance-radius) > .0001f)
+                        assert(bool(row[x*4]) == (distance < radius));
+                }
+            }
+        }
+    }
+    setRenderScene({});
+    std::cout << "GLES moon and sun angular size, stereo and edge clipping passed\n";
+}
+
 static void testViewportFade(GLuint program) {
     // Inset the left and top edges by a pixel to expose any uncovered seam.
     const GLfloat quad[] = {-.992f,-1,0,1, 1,-1,0,1, -.992f,.992f,0,1, 1,.992f,0,1};
@@ -445,6 +493,7 @@ int main() {
             }
         }
     std::cout << "GLES mono, stereo, 90 degree turn and HUD disparity passed\n";
+    testSkyDisc(program);
     testViewportFade(program);
     eglMakeCurrent(display, EGL_NO_SURFACE, EGL_NO_SURFACE, EGL_NO_CONTEXT);
     eglDestroyContext(display, context);

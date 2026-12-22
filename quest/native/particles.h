@@ -1,5 +1,5 @@
 #pragma once
-#include "stereo.h"
+#include "visibility.h"
 #include <algorithm>
 #include <cstdint>
 #include <cstring>
@@ -77,6 +77,29 @@ inline bool flareAxes(XrVector3f forward, FlareAxes& axes) {
     axes = {right.x, right.y, right.z, 0,
             up.x, up.y, up.z, 0,
             forward.x, forward.y, forward.z, 0};
+    return true;
+}
+
+// The moon and sun are 2D quads drawn just after the sky dome. Give the
+// quad its own square frustum centred on the light, with GlowSize as the
+// full angle. The sky shader then projects its four rays into each eye.
+inline bool skyDiscView(SceneView& disc, const Matrix& seat, XrVector3f direction, float diameter) {
+    const float distance2 = lengthSquared(direction);
+    if (!(distance2 > 0 && std::isfinite(distance2) && diameter > 0 && diameter < 3.14159265f))
+        return false;
+    FlareAxes axes;
+    if (!flareAxes(scale(direction, 1.f / std::sqrt(distance2)), axes)) return false;
+    // Express the world axes in the untracked seat basis, reflecting Z
+    // on both sides to convert from FlatOut's +Z to OpenXR's -Z.
+    for (int col = 0; col < 3; ++col) {
+        const auto* axis = axes.data() + 4*col;
+        for (int row = 0; row < 3; ++row) {
+            const auto* base = seat.data() + 4*row;
+            const float dot = axis[0]*base[0] + axis[1]*base[1] + axis[2]*base[2];
+            disc.rotation[4*col+row] = (col == 2) != (row == 2) ? -dot : dot;
+        }
+    }
+    disc.tanX = disc.tanY = std::tan(.5f * diameter);
     return true;
 }
 
