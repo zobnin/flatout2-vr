@@ -135,7 +135,7 @@ The Quest renderer requests 8× anisotropic filtering for linearly filtered 2D t
 
 OpenXR lends one acquired image to the render thread at a time. The image carries its own predicted eye poses and display time. GPU fences protect the image across the two EGL contexts. The render thread returns the image at Present and waits for the next one. There is no full-screen copy on the presentation path. The headset can reuse the last released image while the game renders the next one. If OpenXR returns that image for drawing, the renderer reserves a different image before releasing the original unchanged. With only one image available, repeats are disabled during drawing.
 
-At 90 and 120 Hz, the XR thread tries to lend the next image before submitting the current one. It only does this if a different image is available immediately. If a frame misses its submission, the XR thread repeats the previous image with its original pose and can collect the late frame after submission. It reserves that frame for the next refresh before letting GL start another draw. The recovery window ends half a display period after the XR thread wakes.
+At 90 and 120 Hz, the XR thread tries to lend the next image before submitting the current one. It only does this if a different image is available immediately. If a frame misses its submission, the XR thread repeats the previous image with its original pose and can collect the late frame after submission. It reserves that frame for the next refresh before letting GL start another draw. The recovery window ends half a display period after the XR thread wakes. Once both eyes are drawn, GL can discard depth and stencil. Only colour goes to OpenXR.
 
 ### Reading the logs
 

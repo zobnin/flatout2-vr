@@ -108,12 +108,18 @@ public:
 
     void finish(const Camera& camera, bool valid) {
         if (!texture) return;
+        // OpenXR only consumes colour. Discard the race's transient depth
+        // and stencil while the drawing FBO is still intact, before a tile
+        // renderer has to store both layers to external memory.
+        constexpr GLenum transient[] = {GL_DEPTH_ATTACHMENT, GL_STENCIL_ATTACHMENT};
         if (multiview()) {
             glBindFramebuffer(GL_FRAMEBUFFER, both);
+            glInvalidateFramebuffer(GL_FRAMEBUFFER, 2, transient);
             attachViews(GL_FRAMEBUFFER, GL_COLOR_ATTACHMENT0, 0, 0, 0, 2);
         }
         for (int i = 0; i < (stereo ? 2 : 1); ++i) {
             glBindFramebuffer(GL_FRAMEBUFFER, eye[i]);
+            if (stereo && !multiview()) glInvalidateFramebuffer(GL_FRAMEBUFFER, 2, transient);
             glFramebufferTextureLayer(GL_FRAMEBUFFER, GL_COLOR_ATTACHMENT0, 0, 0, 0);
         }
         glBindFramebuffer(GL_FRAMEBUFFER, 0);
