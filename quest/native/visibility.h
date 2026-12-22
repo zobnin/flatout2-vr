@@ -31,13 +31,7 @@ inline bool headRotation(const Camera& camera, Matrix& rotation) {
     float x = a.x + sign*b.x, y = a.y + sign*b.y, z = a.z + sign*b.z, w = a.w + sign*b.w;
     const float len = std::sqrt(x*x + y*y + z*z + w*w);
     if (!(len > 1.f && len < 2.01f)) return false;
-    x /= len; y /= len; z /= len; w /= len;
-    rotation = {
-        1-2*(y*y+z*z), 2*(x*y+z*w), 2*(x*z-y*w), 0,
-        2*(x*y-z*w), 1-2*(x*x+z*z), 2*(y*z+x*w), 0,
-        2*(x*z+y*w), 2*(y*z-x*w), 1-2*(x*x+y*y), 0,
-        0, 0, 0, 1
-    };
+    rotation = rotationMatrix(x/len, y/len, z/len, w/len);
     return true;
 }
 
@@ -175,7 +169,6 @@ struct CameraEdit {
             if (!(std::abs(v[0]*v[0]+v[1]*v[1]+v[2]*v[2]-1.f) < .02f)) return false;
         }
         camera = bytes;
-        // Keep the camera and the player's car on the same simulation tick.
         seat = original;
         if (eye) {
             seat[12] = eye->x;
@@ -183,12 +176,16 @@ struct CameraEdit {
             seat[14] = eye->z;
             nearZ = std::min(nearZ, nearPlane);
         }
-        const Matrix basis = turnCamera(seat, view.rotation);
+        track(view);
         const float x = nearZ*view.tanX, y = nearZ*view.tanY;
         const float bounds[] = {-x,x,-y,y,nearZ};
-        std::memcpy(camera+0x80, basis.data(), sizeof basis);
         std::memcpy(camera+0xf0, bounds, sizeof bounds);
         return true;
+    }
+
+    void track(const SceneView& view) {
+        const Matrix basis = turnCamera(seat, view.rotation);
+        std::memcpy(camera+0x80, basis.data(), sizeof basis);
     }
 
     void restore() {

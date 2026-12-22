@@ -113,7 +113,7 @@ public:
         std::fprintf(out, "display_ns,frame,hz,width,height,new,recovered,early,prepare_ms,gl_wait_ms,"
             "ready_ms,pickup_ms,interval_ms,pose_late_ms,cull_to_pose_ms,cull_deg,physics_ticks,game_x,game_y,game_z,"
             "head_x,head_y,head_z,left_qx,left_qy,left_qz,left_qw,"
-            "shown_texture,render_texture,sky_draws\n");
+            "shown_texture,render_texture,sky_draws,render_x,render_y,render_z,motion_lag_ms\n");
         const auto n = std::min(count, rows.size());
         for (size_t i = count - n; i < count; ++i) {
             const auto& r = rows[i % rows.size()];
@@ -122,13 +122,14 @@ public:
             auto q = r.orientation;
             std::fprintf(out, "%lld,%u,%.2f,%d,%d,%d,%d,%d,%.3f,%.3f,%.3f,%.3f,%.3f,%.3f,%.3f,%.3f,"
                 "%u,%.4f,%.4f,%.4f,%.5f,%.5f,%.5f,%.6f,%.6f,%.6f,%.6f,"
-                "%u,%u,%u\n",
+                "%u,%u,%u,%.4f,%.4f,%.4f,%.3f\n",
                 static_cast<long long>(r.displayTime), r.frame, r.hz, r.size.w, r.size.h, r.fresh,
                 r.recovered, r.early, r.timing.prepareMs, r.timing.renderWaitMs, r.timing.readyMs,
                 r.pickupMs, r.intervalMs, (r.displayTime-r.poseTime)*1e-6,
                 s.displayTime ? (r.poseTime-s.displayTime)*1e-6 : 0., s.angleDegrees, s.physicsTicks,
                 p.x, p.y, p.z, h.x, h.y, h.z, q.x, q.y, q.z, q.w,
-                r.shownTexture, r.renderTexture, r.skyDraws);
+                r.shownTexture, r.renderTexture, r.skyDraws,
+                s.renderPosition.x, s.renderPosition.y, s.renderPosition.z, s.motionLagMs);
         }
         const bool failed = std::ferror(out);
         if (std::fclose(out) || failed) {

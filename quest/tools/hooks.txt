@@ -1,4 +1,5 @@
 # Single-player scene in FlatOut2.exe. Preserve the game camera outside rendering.
+0x0047374A collect updated scene nodes after the physics callbacks, before the engine clears its list
 0x004C9E5F identify the active cockpit camera before projection and visibility
 0x004C9F7E after the main camera frustum has been built, before visibility and drawing
 0x004C9D28 after SetCarView, show the seated driver and steering wheel for this view

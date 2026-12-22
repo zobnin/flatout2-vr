@@ -23,7 +23,18 @@ struct SceneSample {
     XrVector3f gamePosition{};
     uint32_t physicsTicks{};
     float angleDegrees{};
+    XrVector3f renderPosition{};
+    float motionLagMs{};
 };
+
+inline Matrix rotationMatrix(float x, float y, float z, float w) {
+    return {
+        1-2*(y*y+z*z), 2*(x*y+z*w), 2*(x*z-y*w), 0,
+        2*(x*y-z*w), 1-2*(x*x+z*z), 2*(y*z+x*w), 0,
+        2*(x*z+y*w), 2*(y*z-x*w), 1-2*(x*x+y*y), 0,
+        0, 0, 0, 1
+    };
+}
 
 struct Camera {
     XrPosef pose[2]{};

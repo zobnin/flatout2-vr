@@ -83,7 +83,7 @@ Menus use a fixed 4:3 OpenXR quad two metres ahead. The GL thread draws directly
 
 For a single race viewport, the port rotates the game's camera before visibility tests and covers the combined eye fields of view with a six-degree margin on each edge. It builds the far culling plane directly from the camera position and direction. Both world visibility passes get a 12.5% distance margin without changing fog or the projection. The port restores the original camera after drawing the scene. The render thread receives the rotation alongside the draw commands and compensates for it in the per-eye projection. Head translation and eye separation stay in the shader. Menus and the HUD keep their own transforms. Look for `Using stable far plane for tracked scenery` under `FO2VR` when entering a race. Test visibility by turning left, right and back while stationary and watching for gaps and flicker on the track.
 
-The car and the camera use the same simulation tick. The sky dome uses the tracked frustum and an eye transform without translation. Sky geometry is clipped halfway between the depth planes with depth testing and writes disabled, so it can span the eye plane without competing with distant scenery.
+The sky dome uses the tracked frustum and an eye transform without translation. Sky geometry is clipped halfway between the depth planes with depth testing and writes disabled, so it can span the eye plane without competing with distant scenery.
 
 FlatOut draws the moon and sun as screen rectangles after the sky dome. At `0x596887` the port gives this draw a square field of view centred on the track's `FlarePosition`. The texture spans the angle specified by `GlowSize` (8° for the moon), with its top aligned to world up. Each eye projects the same four directions at infinity. To check on Quest, stop with the moon in view, tilt your head and turn until the moon reaches the edge of your vision. It should stay round and keep the same apparent size.
 
@@ -133,6 +133,12 @@ The Quest renderer requests 8× anisotropic filtering for linearly filtered 2D t
 
 ### Frame pacing
 
+FlatOut advances physics in 10 ms steps. At 72 Hz, a car travelling at 30 m/s can move 30 cm in one frame and 60 cm in the next even when every refresh receives a new image. The Quest renderer uses the predicted OpenXR display interval to interpolate position and rotation between consecutive simulation samples. At that speed the target is about 42 cm per frame.
+
+The port reads the game's list of updated scene nodes at `0x47374A` before the spatial index clears it. The car, attached parts and cockpit move together. Loose parts, track props, the ejected driver's 11 bones and the external camera use their own transforms at the same point in time.
+
+The renderer uses temporary copies of rigid body matrices for track props and restores all transforms and pointers after drawing. Physics, steering and headset tracking keep their original timing. Interpolation targets a delay of 6 ms behind the latest simulation sample, capped at 15 ms. A camera cut or teleport skips the blend. After a repeated or skipped display prediction or more than two physics steps between samples, interpolation resumes after eight regular intervals.
+
 OpenXR lends one acquired image to the render thread at a time. The image carries its own predicted eye poses and display time. GPU fences protect the image across the two EGL contexts. The render thread returns the image at Present and waits for the next one. There is no full-screen copy on the presentation path. The headset can reuse the last released image while the game renders the next one. If OpenXR returns that image for drawing, the renderer reserves a different image before releasing the original unchanged. With only one image available, repeats are disabled during drawing.
 
 During stereo gameplay at all refresh rates, the XR thread tries to lend the next image before submitting the current one. It only does this if a different image is available immediately. If a frame misses its submission, the XR thread repeats the previous image with its original pose and can collect the late frame after submission. It reserves that frame for the next refresh before letting GL start another draw. The recovery window ends half a display period after the XR thread wakes. Once both eyes are drawn, GL can discard depth and stencil. Only colour goes to OpenXR.
@@ -149,6 +155,10 @@ The optional upper-left FPS counter measures new game images per second on the O
 
 The debug APK keeps the last 21,600 stereo submissions in memory. When the XR session stops, the app replaces `files/vr-frames.csv` with that session's samples. Each row includes the display timestamp, game frame number, timings, physics tick count, game camera position, head centre relative to the seated origin in metres and left-eye orientation. Repeats keep the game frame number and have `new=0`. A missing tracked scene has zero game coordinates and tick count. The trace stays on the headset until retrieved or overwritten.
 
+To check motion at steady speed, compare distances between consecutive fresh frames at equal display intervals. The `game_x/y/z` columns give the camera position before interpolation and `render_x/y/z` give the position used to draw the scene. Both exclude head tracking. The rendered distances should stay nearly constant when `physics_ticks` advances alternately by one and two. The `motion_lag_ms` column gives the interpolation delay applied to the camera. Check the cockpit and chase views, look back, reset the car and resume a paused race.
+
+In stunt events, compare `new`, `early` and `recovered` during the countdown, approach and flight. Check a second throw and a crash with detached parts.
+
 At submission, `shown_texture` identifies the displayed image and `render_texture` identifies the image lent to GL. A zero means no image is out. The two nonzero IDs should always differ.
 
 In `Timing stereo`, `noSky` counts fresh tracked frames with no sky draw calls. The CSV column `sky_draws` gives the number of sky draws per frame, counting a stereo pair once. These counters track submitted geometry. They cannot tell whether the GPU clipped it or how much of the sky was visible.
@@ -161,7 +171,9 @@ adb -s DEVICE_SERIAL pull /sdcard/Android/data/io.github.flatout2.quest/files/vr
 
 Run `quest/tests/run.sh` after preparation with a C++17 compiler, Mesa, EGL and GLES development headers installed. The Touch test checks the default look-back binding and the repair of older control maps. On load, the port moves the left grip from unused action 2 to Reverse Camera (action 4) only if both entries still match the old defaults. Custom bindings stay in place.
 
-The cockpit test uses simulated guest memory to check camera selection, seat calibration, arm interpolation, visibility and restoration after drawing. The renderer tests check projection math, tracked camera rotation and restoration, anisotropic filtering and sampler reset, shader translation, FPS accounting and shared image ownership. They also render a test shape through the shader on a headless GLES context. Check the headset separately with `adb -s DEVICE_SERIAL logcat -s FO2VR`. The log distinguishes OpenXR initialization, tracking, guest frames and transitions into stereo.
+The motion test checks travel and rotation at 72–120 Hz, missed refreshes, camera cuts and teleports. The cockpit test uses simulated guest memory to check seat calibration, arm animation, ejection, detached parts and restoration after drawing.
+
+The renderer tests check projection math, tracked camera rotation and restoration, anisotropic filtering and sampler reset, shader translation, FPS accounting and shared image ownership. They also render a test shape through the shader on a headless GLES context. Check the headset separately with `adb -s DEVICE_SERIAL logcat -s FO2VR`. The log distinguishes OpenXR initialization, tracking, guest frames and transitions into stereo.
 
 ### Early performance measurements
 

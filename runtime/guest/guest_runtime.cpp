@@ -8,6 +8,7 @@
 #include "frame_pacer.h"
 #ifdef FO2_QUEST
 #include "visibility.h"
+#include "motion.h"
 #include "cockpit.h"
 #include "dashboard_fit.h"
 #include "particles.h"
@@ -1731,6 +1732,11 @@ static void questLuaChoices() {
 
 namespace {
 #include "quest_cockpit.inc"
+uint32_t allocateMotionMatrices(unsigned count) {
+    std::lock_guard<MachineMutex> lock(machine);
+    return allocate(count * sizeof(quest::Matrix));
+}
+#include "quest_motion.inc"
 
 void registerQuestOptions() {
     // Same Input table and stack index as the adjacent GetNumControllers.
@@ -1942,8 +1948,13 @@ extern "C" void recomp_hook(uint32_t va){
         cockpit.sampleArms(g_ebx, g_esp);
         return;
     }
+    if (va == 0x0047374A) {
+        motion.collect(g_ebp, physicsSteps.load(std::memory_order_relaxed));
+        return;
+    }
     if (va == 0x004C9E5F) {
         cockpit.selectView(g_ebx, g_eax);
+        motion.activeView = g_eax;
         return;
     }
     // Mark whole passes in the main viewport. Car parts and the driver
@@ -2068,7 +2079,7 @@ extern "C" void recomp_hook(uint32_t va){
             if (!vertices || vertices % 4 || end < bytes || !memory->writable(end - bytes, bytes)) return;
             XrVector3f right;
             std::memcpy(&right, ptr(0x008DD454, sizeof right), sizeof right);
-            quest::particles::orientTrees(view.sample.gamePosition, right, ptr(end - bytes, bytes), vertices / 4);
+            quest::particles::orientTrees(view.sample.renderPosition, right, ptr(end - bytes, bytes), vertices / 4);
         } else if (va == 0x0059F2DB) {
             // 59ED70 advances both pointers once per quad. Limit changes
             // to this lock, before Unlock queues a copy for the GL thread.
@@ -2147,6 +2158,7 @@ extern "C" void recomp_hook(uint32_t va){
         } else if(va==0x004CBCF0u){
             if(edit.camera){
                 cockpit.restore();
+                motion.restore();
                 edit.restore();
                 quest::queueScene({});
             }
@@ -2154,6 +2166,7 @@ extern "C" void recomp_hook(uint32_t va){
             const bool inside = std::exchange(cockpit.selected, false);
             if (read32(g_esp + 0x24) != 1 || !fo2InRace()) {
                 cockpit.reset();
+                motion.reset();
                 return;
             }
             const uint32_t views=read32(g_ebp+0xc);
@@ -2162,16 +2175,19 @@ extern "C" void recomp_hook(uint32_t va){
             view.sample.physicsTicks=physicsSteps.load(std::memory_order_relaxed);
             const auto* eye = cockpit.position(camera, inside);
             if(camera && edit.begin(ptr(camera,0x108),view,eye)){
-                view.sample.gamePosition={edit.seat[12],edit.seat[13],edit.seat[14]};
+                // Both transforms are car-relative and stay invariant
+                // when moving the cockpit and the seat together.
                 cockpit.setDashboardView(edit.seat);
                 cockpit.setClipVolumes(camera, view);
+                motion.begin(edit, view, camera);
                 quest::queueScene(view);
                 static thread_local bool reported=false;
                 if(!reported){
                     reported=true;
                     NFS_RUNTIME_LOG(ANDROID_LOG_INFO,"FO2VR","Tracked race camera before culling, tanXY %.3f %.3f",view.tanX,view.tanY);
                 }
-            }
+            } else motion.reset();
+            motion.activeView = 0;
         }
         return;
     }

@@ -1,8 +1,10 @@
 #include "cockpit.h"
 #include "dashboard_fit.h"
 #include "visibility.h"
+#include "motion.h"
 #include <cassert>
 #include <iostream>
+#include <unordered_map>
 #include <vector>
 
 static unsigned fits{};
@@ -22,7 +24,7 @@ void quest::dashboard::fit(Probe& probe, const Batch* batches, size_t count) {
 namespace {
 // A small guest address space lets the test run the same adapter as the
 // Quest build, including the flags and palette touched during a draw.
-unsigned char ram[0x700000];
+unsigned char ram[0x900000];
 void* ptr(uint32_t address, size_t size) {
     assert(address && address + size <= sizeof ram);
     return ram + address;
@@ -39,6 +41,16 @@ uint32_t read32(uint32_t address) {
 void callGuest(uint32_t fn, const std::vector<uint32_t>& args);
 #define NFS_RUNTIME_LOG(...) ((void)0)
 #include "../../runtime/guest/quest_cockpit.inc"
+struct TestMemory {
+    bool writable(uint32_t p, size_t bytes) const { return p && p + bytes <= sizeof ram; }
+    bool readable(uint32_t p, size_t bytes) const { return writable(p, bytes); }
+} testMemory;
+auto* memory = &testMemory;
+uint32_t allocateMotionMatrices(unsigned count) {
+    assert(count * sizeof(quest::Matrix) <= 0x80000);
+    return 0x400000;
+}
+#include "../../runtime/guest/quest_motion.inc"
 #undef NFS_RUNTIME_LOG
 
 using C = QuestCockpit;
@@ -344,6 +356,277 @@ void testReseat() {
     assert(!(read32(driver + C::flags) & C::hidden));
     cockpit.restore();
 }
+
+void testMotion() {
+    constexpr uint32_t race = 0x100000, list = 0x200000, root = 0x201000, body = 0x202000;
+    constexpr uint32_t otherRoot = 0x220000, prop = 0x230000, rigid = 0x240000;
+    write32(QuestMotion::raceSlot, race);
+    // The spatial index can list both siblings and duplicate nodes.
+    const uint32_t dirty[] = {body, wheel, otherRoot, prop, driver, prop};
+    store(list, dirty);
+    write32(QuestMotion::dirty, list);
+    write32(root, QuestMotion::group);
+    for (auto node : {body, wheel, otherRoot, driver}) write32(node, QuestMotion::mesh);
+    write32(driver + 0x114, quest::cockpit::boneCount);
+    write32(prop, QuestMotion::prop);
+    write32(prop + 0x14, rigid);
+    store(rigid, identity);
+    write32(car + QuestMotion::chassisNode, root);
+    write32(car + C::bodyNode, body);
+    write32(root + 0xc4, body);
+    write32(body + 0xc0, root);
+    write32(body + 0xc4, wheel);
+    write32(wheel + 0xc0, body);
+    const auto frame = [&](uint32_t tick, bool inside, XrTime time = 0) {
+        quest::SceneView view;
+        view.rotation = quest::rotationMatrix(0, std::sin(.3f), 0, std::cos(.3f));
+        view.tanX = view.tanY = 1.4f;
+        view.sample.displayTime = time ? time : tick * 7000000LL;
+        view.sample.physicsTicks = tick;
+        write32(QuestMotion::dirty + 4, list + sizeof dirty);
+        motion.collect(race, tick);
+        write32(QuestMotion::dirty + 4, list);
+        quest::CameraEdit edit;
+        const auto* eye = cockpit.position(camera, inside);
+        assert(edit.begin(ptr(camera, 0x108), view, eye));
+        motion.begin(edit, view, camera);
+        return std::make_pair(edit, view);
+    };
+    store(camera + 0x80, identity);
+    store(car + C::carMatrix, identity);
+    store(root + C::nodeMatrix, identity);
+    store(otherRoot + C::nodeMatrix, identity);
+    auto first = frame(10, true);
+    assert(motion.saved.empty());
+    first.first.restore();
+
+    auto carPose = quest::rotationMatrix(0, std::sin(.1f), 0, std::cos(.1f));
+    carPose[12] = 1;
+    auto rivalPose = identity;
+    rivalPose[12] = -2;
+    store(camera + 0x80, carPose);
+    store(car + C::carMatrix, carPose);
+    store(rigid, carPose);
+    store(otherRoot + C::nodeMatrix, rivalPose);
+    for (auto node : {root, body, wheel, driver}) store(node + C::nodeMatrix, carPose);
+    for (unsigned i = 0; i < quest::cockpit::boneCount; ++i)
+        store(car + C::pose + i*sizeof(quest::Matrix), carPose);
+    cockpit.nextArms.fill(carPose);
+    cockpit.weight = .5f;
+    auto [edit, view] = frame(12, true);
+    const auto draw = C::load<quest::Matrix>(root + C::nodeMatrix);
+    closeTo(draw[12], .7f);
+    closeTo(view.sample.motionLagMs, 6.f);
+    assert(C::load<quest::Matrix>(car + C::carMatrix) == carPose);
+    assert(motion.objects.size() == 4 && motion.redirected.size() == 1);
+    const auto renderPose = read32(prop + 0x14);
+    assert(renderPose != rigid && C::load<quest::Matrix>(renderPose) == draw);
+    assert(C::load<quest::Matrix>(rigid) == carPose);
+    closeTo(C::load<float>(otherRoot + C::nodeOrigin), -1.4f);
+    for (auto node : {body, wheel, driver}) assert(C::load<quest::Matrix>(node + C::nodeMatrix) == draw);
+    const auto seat = cockpit.seat.eye(draw, C::load<C::Point>(car + C::seatLocation));
+    closeTo(edit.seat[12], seat.x);
+    closeTo(edit.seat[14], seat.z);
+    closeTo(view.sample.renderPosition.x, seat.x);
+    // The current head rotation must still reach the tracked view unfiltered.
+    const auto tracked = quest::turnCamera(draw, view.rotation);
+    closeTo(C::load<quest::Matrix>(camera + 0x80)[8], tracked[8]);
+    cockpit.show(car, false);
+    assert(C::load<quest::Matrix>(car + C::pose) == draw);
+    assert(C::load<quest::Matrix>(car + C::headPose + sizeof(draw)) == draw);
+    cockpit.restore();
+    motion.restore();
+    edit.restore();
+    assert(read32(prop + 0x14) == rigid && C::load<quest::Matrix>(rigid) == carPose);
+    for (auto node : {root, body, wheel, driver}) assert(C::load<quest::Matrix>(node + C::nodeMatrix) == carPose);
+    assert(C::load<quest::Matrix>(otherRoot + C::nodeMatrix) == rivalPose);
+    assert(C::load<quest::Matrix>(camera + 0x80) == carPose);
+    assert(cockpit.nextArms[0] == carPose);
+    for (unsigned i = 0; i < quest::cockpit::boneCount; ++i)
+        assert(C::load<quest::Matrix>(car + C::pose + i*sizeof(draw)) == carPose);
+
+    // A stationary ejected driver must not inherit the moving car's delta.
+    write32(car + C::ejected, 1);
+    auto outside = frame(14, false);
+    assert(!outside.second.sample.motionLagMs && !cockpit.inCockpit);
+    assert(motion.saved.empty());
+    outside.first.restore();
+    carPose[12] = 2;
+    store(car + C::carMatrix, carPose);
+    store(root + C::nodeMatrix, carPose);
+    store(camera + 0x80, carPose);
+    auto chase = frame(16, false);
+    assert(chase.first.seat[12] > 1 && chase.first.seat[12] < 2);
+    closeTo(C::load<float>(driver + C::nodeOrigin), 1);
+    closeTo(C::load<float>(car + C::headPose + 0x30), 1);
+    motion.restore();
+    chase.first.restore();
+
+    // The car has stopped. The camera and the ejected driver advance
+    // together, while individual bones can move relative to the head.
+    auto flying = carPose;
+    auto follow = carPose;
+    follow[12] += 1;
+    store(camera + 0x80, follow);
+    store(driver + C::nodeMatrix, flying);
+    std::array<quest::Matrix, quest::cockpit::boneCount> bones;
+    for (unsigned i = 0; i < bones.size(); ++i) {
+        bones[i] = flying;
+        bones[i][13] = .1f * i;
+    }
+    store(car + C::pose, bones);
+    const auto physics = C::load<quest::Matrix>(head);
+    auto flight = frame(18, false);
+    const auto& sample = flight.second.sample;
+    assert(sample.motionLagMs > 0);
+    const float blend = 1.f - sample.motionLagMs / 20.f;
+    closeTo(C::load<float>(driver + C::nodeOrigin), 1 + blend);
+    closeTo(flight.first.seat[12] - C::load<float>(driver + C::nodeOrigin), 1);
+    for (unsigned i = 0; i < bones.size(); ++i) {
+        auto bone = C::load<quest::Matrix>(car + C::pose + i * sizeof(draw));
+        closeTo(bone[12], 1 + blend);
+        closeTo(bone[13], .1f * i * blend);
+    }
+    assert(C::load<quest::Matrix>(head) == physics);
+    motion.restore();
+    flight.first.restore();
+    assert(C::load<quest::Matrix>(driver + C::nodeMatrix) == flying);
+    assert(C::load<quest::Matrix>(driver + C::nodeMatrix) == flying);
+    assert(C::load<decltype(bones)>(car + C::pose) == bones);
+
+    // A stationary camera and head do not freeze the limbs.
+    bones[3][13] += 1;
+    store(car + C::pose, bones);
+    auto limb = frame(20, false);
+    assert(!limb.second.sample.motionLagMs && motion.saved.size() == 1);
+    const float y = C::load<decltype(bones)>(car + C::pose)[3][13];
+    assert(y > .3f && y < 1.3f);
+    motion.restore();
+    limb.first.restore();
+    assert(C::load<decltype(bones)>(car + C::pose) == bones);
+
+    // Reuse the same driver object on the next attempt.
+    write32(car + C::ejected, 0);
+    auto reset = frame(22, true);
+    assert(cockpit.inCockpit && motion.saved.empty());
+    reset.first.restore();
+    write32(car + C::ejected, 1);
+    flying[12] += .5f;
+    store(driver + C::nodeMatrix, flying);
+    bones.fill(flying);
+    store(car + C::pose, bones);
+    auto retry = frame(24, true);
+    assert(!cockpit.inCockpit && motion.saved.empty());
+    assert(C::load<decltype(bones)>(car + C::pose) == bones);
+    retry.first.restore();
+
+    // A detached wheel leaves the hierarchy. It acquires its own history
+    // and must not receive the chassis delta a second time.
+    write32(body + 0xc4, 0);
+    write32(wheel + 0xc0, 0);
+    store(wheel + C::nodeMatrix, flying);
+    auto detached = frame(26, false);
+    assert(motion.objects.size() == 5 && motion.saved.empty());
+    detached.first.restore();
+    flying[12] += .5f;
+    store(wheel + C::nodeMatrix, flying);
+    store(rigid, flying);
+    auto loose = frame(28, false);
+    const float wheelX = C::load<float>(wheel + C::nodeOrigin);
+    assert(wheelX > 2.5f && wheelX < 3);
+    assert(read32(prop + 0x14) != rigid);
+    motion.restore();
+    loose.first.restore();
+    assert(C::load<quest::Matrix>(wheel + C::nodeMatrix) == flying);
+    assert(read32(prop + 0x14) == rigid);
+    // Missing update or a stale scene must leave every object untouched.
+    auto gap = frame(34, false);
+    assert(!gap.second.sample.motionLagMs && motion.saved.empty() && motion.redirected.empty());
+    gap.first.restore();
+    write32(QuestMotion::dirty + 4, list + 1);
+    motion.collect(race, 36);
+    assert(!motion.race && motion.objects.empty());
+
+    // At 30 m/s the unsmoothed prop would jump relative to the camera
+    // even at a steady 72 FPS. Include a burst of missed refreshes and
+    // a model whose palette is active without the player's ejection flag.
+    write32(car + C::ejected, 0);
+    float previousX = 0;
+    unsigned blended = 0;
+    for (unsigned n = 0; n < 360; ++n) {
+        if (n >= 144 && n < 216 && n % 3 == 0) continue;
+        const auto ticks = n * 100 / 72;
+        auto m = identity;
+        m[12] = .3f * ticks;
+        store(camera + 0x80, m);
+        store(root + C::nodeMatrix, m);
+        store(wheel + C::nodeMatrix, m);
+        store(driver + C::nodeMatrix, m);
+        store(rigid, m);
+        bones.fill(m);
+        store(car + C::pose, bones);
+        auto [cameraEdit, scene] = frame(ticks, false, 1000000000LL + n * 1000000000LL / 72);
+        const float x = cameraEdit.seat[12];
+        if (n >= 72 && n < 144) assert(std::abs(x - previousX - 30.f / 72) < .003f);
+        if (n >= 144 && n < 216) assert(!scene.sample.motionLagMs);
+        if (scene.sample.motionLagMs) ++blended;
+        previousX = x;
+        for (auto node : {root, wheel, driver}) closeTo(C::load<float>(node + C::nodeOrigin), x);
+        closeTo(C::load<float>(car + C::headPose + 0x30), x);
+        closeTo(C::load<float>(read32(prop + 0x14) + 0x30), x);
+        assert(C::load<quest::Matrix>(rigid) == m);
+        motion.restore();
+        cameraEdit.restore();
+        assert(read32(prop + 0x14) == rigid && C::load<decltype(bones)>(car + C::pose) == bones);
+    }
+    assert(blended > 250);
+}
+
+void testMotionBindings() {
+    constexpr uint32_t race = 0x110000, list = 0x270000, mesh = 0x271000;
+    constexpr uint32_t first = 0x272000, second = 0x273000, body = 0x274000, replacement = 0x275000;
+    write32(QuestMotion::raceSlot, race);
+    write32(QuestMotion::dirty, list);
+    const uint32_t nodes[] = {mesh, first, second};
+    store(list, nodes);
+    write32(mesh, QuestMotion::mesh);
+    for (auto node : {first, second}) {
+        write32(node, QuestMotion::prop);
+        write32(node + 0x14, body);
+    }
+    QuestMotion scene;
+    quest::CameraEdit edit;
+    edit.seat = identity;
+    cockpit.reset();
+    for (unsigned n = 0; n <= 8; ++n) {
+        const unsigned tick = n * 100 / 120;
+        auto m = identity;
+        m[12] = .3f * tick;
+        store(body, m);
+        store(replacement, m);
+        store(mesh + C::nodeMatrix, m);
+        // Reuse a mesh slot and then a prop slot. Neither may inherit
+        // motion from the old binding, even at nearly the same position.
+        write32(mesh + 8, n < 4 ? 0x280000 : 0x281000);
+        if (n == 8) write32(first + 0x14, replacement);
+        // At 120 Hz frames 6 and 7 share one physics tick. The second
+        // update only mentions the mesh, but both props still move.
+        write32(QuestMotion::dirty + 4, list + (n == 7 ? 4 : sizeof nodes));
+        scene.collect(race, tick);
+        quest::SceneView view;
+        view.sample.displayTime = 1000000000LL + n * 1000000000LL / 120;
+        view.sample.physicsTicks = tick;
+        scene.begin(edit, view, camera);
+        assert(scene.objects.size() == 3);
+        const float drawn = C::load<float>(read32(second + 0x14) + 0x30);
+        if (n >= 2) assert(drawn < m[12]);
+        closeTo(C::load<float>(read32(first + 0x14) + 0x30), n == 8 ? m[12] : drawn);
+        closeTo(C::load<float>(mesh + C::nodeOrigin), n == 4 ? m[12] : drawn);
+        scene.restore();
+        assert(read32(first + 0x14) == (n == 8 ? replacement : body));
+        assert(read32(second + 0x14) == body && C::load<quest::Matrix>(body) == m);
+    }
+}
 } // namespace
 
 int main() {
@@ -351,5 +634,7 @@ int main() {
     testDraw();
     testWindows();
     testReseat();
+    testMotion();
+    testMotionBindings();
     std::cout << "Cockpit view, driver animation, recovery after ejection, windows and draw restoration passed\n";
 }
