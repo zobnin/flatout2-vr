@@ -763,11 +763,13 @@ struct Runtime {
             const bool wasStereo = shown.stereo;
             const bool racing = haveImage && wasStereo && !pendingScene.handle &&
                                 state == XR_SESSION_STATE_FOCUSED;
-            const bool fast = racing && period > 0ns && period <= 12ms && scene.images.size() > 1;
+            // At 72 Hz a busy scene can spend much of the 13.9 ms budget
+            // inside xrEndFrame. Use the spare image at every refresh rate.
+            const bool overlap = racing && period > 0ns && scene.images.size() > 1;
             // Budget from xrWaitFrame, so slow input/pose queries eat into
             // the grace period instead of pushing the submission further out.
-            const auto deadline = fast ? wake + std::min(period / 5, nanoseconds(1750us))
-                                       : racing ? Clock::now() + 850us : Clock::time_point{};
+            const auto deadline = overlap ? wake + std::min(period / 5, nanoseconds(1750us))
+                                          : racing ? Clock::now() + 850us : Clock::time_point{};
             // A late image released after the last xrEndFrame must be shown
             // exactly once before we release any newer image on this chain.
             const auto pickup = Clock::now();
@@ -781,7 +783,7 @@ struct Runtime {
                 return;
             }
             bool early = false;
-            if (fast && shown.stereo) {
+            if (overlap && shown.stereo) {
                 // Overlap the next draw with the HUD and xrEndFrame. Only
                 // release the next image in a later submission.
                 if (fresh) {
