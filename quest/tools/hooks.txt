@@ -11,6 +11,9 @@
 0x004CA614 end static scenery before car bodies
 0x004CAA51 begin foliage and transparent scenery after shadows
 0x004CB5DF end scenery before transparent car parts
+# Two-pass alpha batches in 557320. EDI is the material in both passes.
+0x0055735C after setting the opaque pass alpha reference
+0x0055748A before testing the blended pass count returned by Begin
 0x004CB6AC begin flares and lights
 0x004CB848 end lights before car windows
 # Dynamic material constants are ready here. ESI identifies the window batch.

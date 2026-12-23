@@ -12,6 +12,8 @@ c++ "${flags[@]}" quest/tests/display.cpp -o work/test-display
 work/test-display
 c++ "${flags[@]}" quest/tests/visibility.cpp -o work/test-visibility
 work/test-visibility
+c++ "${flags[@]}" quest/tests/stadium.cpp -o work/test-stadium
+work/test-stadium
 c++ "${flags[@]}" quest/tests/motion.cpp -o work/test-motion
 work/test-motion
 c++ "${flags[@]}" quest/tests/cockpit.cpp -o work/test-cockpit

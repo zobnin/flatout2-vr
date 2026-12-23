@@ -12,6 +12,7 @@
 #include "cockpit.h"
 #include "dashboard_fit.h"
 #include "particles.h"
+#include "stadium.h"
 #include "display.h"
 #include "haptics.h"
 #include "touch.h"
@@ -1892,11 +1893,36 @@ void addPauseDisplayItem() {
     g_edx = edx;
     NFS_RUNTIME_LOG(ANDROID_LOG_INFO,"FO2VR","VR Display added to pause menu at index %u",count);
 }
+
+// 557320 receives a material whose first slot is its diffuse texture.
+// For long track paths the texture holds a string pointer at +0x20.
+quest::stadium::Material stadiumMaterial(uint32_t material) {
+    using namespace quest::stadium;
+    const auto texture = read32(material);
+    if (!texture || !memory->readable(texture, 0x24)) return Material::Original;
+    const auto name = read32(texture + 0x20);
+    constexpr size_t limit = 64;
+    if (!name || !memory->readable(name, limit)) return Material::Original;
+    const auto* path = static_cast<const char*>(ptr(name, limit));
+    return classify({path, strnlen(path, limit)});
+}
 } // namespace
 #endif
 
 extern "C" void recomp_hook(uint32_t va){
 #ifdef FO2_QUEST
+    if (va == 0x0055735C || va == 0x0055748A) {
+        const auto material = stadiumMaterial(g_edi);
+        if (va == 0x0055735C) {
+            // At the stock 192 the distant High Jump scale disappears along
+            // with the blend pass. 55747A restores the saved reference.
+            if (material == quest::stadium::Material::Metal) write32(g_edi + 0x18, 96);
+        } else if (material != quest::stadium::Material::Original && g_eax == 1) {
+            // Skip the blended draw loop, keeping Begin/End balanced.
+            g_eax = 0;
+        }
+        return;
+    }
     if (va == 0x005B115C) {
         const auto glass = cockpit.glassOf(g_esi);
         if (glass != quest::CockpitGlass::Off) {

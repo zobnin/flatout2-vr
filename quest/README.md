@@ -119,6 +119,8 @@ On the headset, press **X** to cycle through the five original views in order â€
 
 ### Effects and textures
 
+Stunt stadium spectators, fences and metal structures use one depth-writing pass with an alpha test. Pixels that pass are opaque. The cutouts in the metal remain open. The game normally blends a second copy over the scene. The Quest hooks in `0x557320` skip that copy for the selected stunt textures. Metal uses an alpha reference of 96 instead of 192 so the distant wire mesh and High Jump height markings remain visible. Spectators keep their original reference. The fire rings, road markings and other materials keep both passes.
+
 Car resets, **Retry Race** fades and white flashes fill both eyes. The port marks each effect's draw batch on the render thread and maps its corners to the edges of each eye. The game controls colour, opacity and timing. The rest of the HUD stays at its usual depth. Look for `Full-eye viewport fade` under `FO2VR` the first time one of these effects runs in stereo.
 
 FlatOut builds spark strips on the CPU. For this batch the port projects every point along the physical trail with the current tracked view. The game's normal camera history is untouched. The translator also preserves the forward copy that repeats the final vertex pair of short sparks. The log reports `Using tracked sky projection` and `Using tracked camera for spark trails` when the respective paths first run.
