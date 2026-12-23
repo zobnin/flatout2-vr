@@ -16,6 +16,7 @@
 #include "display.h"
 #include "haptics.h"
 #include "touch.h"
+#include "touch_prompts.h"
 #include "options_menu.h"
 #include <limits>
 #endif
@@ -1635,6 +1636,12 @@ static void fo2MenuScriptRead() {
         if (buffer != scriptBuffer || file != scriptFile) remaining = {};
         const std::string_view chunk(static_cast<const char*>(ptr(buffer, count)), count);
 #ifdef FO2_QUEST
+        if (chunk.find("--// StartScreen.bed") != std::string_view::npos) {
+            scriptBuffer = buffer;
+            scriptFile = file;
+            remaining = quest::startScreen;
+            return;
+        }
         if (chunk.find("--// OptionsMenu.bed") != std::string_view::npos) {
             scriptBuffer = buffer;
             scriptFile = file;
@@ -1942,6 +1949,9 @@ extern "C" void recomp_hook(uint32_t va){
         return;
     }
     if (va == 0x00477EDF) {
+        // Match the player's stunt HUD branch at 0x4B9BF7. Launch is
+        // already visible on the grid before the physics clock starts.
+        quest::prompts::stuntHud.store(read32(g_esi + 0x4E8) == 2, std::memory_order_relaxed);
         // ESI is the player being drawn. Null only the register tested by
         // the HUD wrapper, leaving the player's HUD object and updates intact.
         if (g_eax && fo2InRace()) {
@@ -2032,21 +2042,46 @@ extern "C" void recomp_hook(uint32_t va){
         quest::touch::ActionMap map;
         auto* data = ptr(g_ebx + actionMap, sizeof map);
         std::memcpy(map.data(), data, sizeof map);
-        if (va == 0x0055E662) {
+        const bool defaults = va == 0x0055E662;
+        if (defaults) {
             for (const auto& binding : quest::touch::defaults) map[binding.action] = binding;
-        } else if (!quest::touch::repairLookBack(map)) {
-            return;
         }
-        std::memcpy(data, map.data(), sizeof map);
+        if (defaults || quest::touch::repairLookBack(map)) std::memcpy(data, map.data(), sizeof map);
+        quest::prompts::update(map);
         return;
     }
     if (va == 0x004AE58F) { touchBindingName(); return; }
     if (va == 0x004AE612 || va == 0x004AE6B6) {
+        // RemapEnd still has the controller in ECX. The new binding and
+        // any displaced action are both visible by this point.
+        if (va == 0x004AE6B6 && g_edx == touchVtable) {
+            quest::touch::ActionMap map;
+            std::memcpy(map.data(), ptr(g_ecx + actionMap, sizeof map), sizeof map);
+            quest::prompts::update(map);
+        }
         quest::touch::remapping = va == 0x004AE612 && g_edx == touchVtable;
         return;
     }
     if (va == 0x0055E727) {
         if (quest::touch::remapping && g_eax != 0x1b) g_eax = 0;
+        return;
+    }
+    if (va == 0x004965B3) {
+        // The wrap pass measures #OK# as literal text. If the first word
+        // overflows, the previous space index is still zero and the game
+        // writes a newline over '#'. Treat that word as fitting (x87 C3)
+        // so only actual spaces can split a leading button and its label.
+        if (!read32(g_ebp - 0xC) && uint16_t(read32(g_ebx)) == u'#') g_eax |= 0x4000;
+        return;
+    }
+    if (va == 0x004B8EC0) {
+        // The PC "Press Reset" omits the button. The same translation
+        // table has a #RESET# variant for the inline sprite renderer.
+        constexpr uint32_t pressToReset = 2088;
+        if (!quest::prompts::stuntHud && read32(g_eax) > pressToReset) {
+            const auto caption = read32(g_eax + 4 + 8 * pressToReset);
+            if (caption) g_ecx = caption;
+        }
         return;
     }
     if (va == 0x00493314u || va == 0x00493529u) {

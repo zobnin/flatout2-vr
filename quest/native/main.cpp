@@ -47,6 +47,9 @@ static int32_t onInput(android_app*, AInputEvent* event) {
     case AKEYCODE_DEL:
         scan = 0x0e;
         break;
+    case AKEYCODE_FORWARD_DEL:
+        scan = touch::menuExtraScan;
+        break;
     case AKEYCODE_ESCAPE:
         scan = 0x01;
         break;
@@ -74,6 +77,7 @@ static int32_t onInput(android_app*, AInputEvent* event) {
     }
     if (!scan) return 0;
     bool down = AKeyEvent_getAction(event) == AKEY_EVENT_ACTION_DOWN;
+    if (down) touch::keyboardHints = true;
     physical[scan] = down;
     if (!held[scan]) setGuestKey(scan, down);
     return 1;
@@ -82,6 +86,8 @@ static int32_t onInput(android_app*, AInputEvent* event) {
 void releaseInput() {
     physical = {};
     held = {};
+    touch::keyboardHints = false;
+    touch::drivingHints = false;
     previous = {};
     key = 0;
     waitForNeutral = touch::remapping.load();
@@ -132,6 +138,10 @@ void input(Controls c) {
     const bool driving = fo2InRace();
     const bool remap = touch::remapping.load();
     const bool capturing = updateTouchPad(c, driving, remap);
+    touch::drivingHints.store(driving, std::memory_order_relaxed);
+    if (touch::keyboardHints && (c.a || c.b || c.x || c.menu || c.keyboard ||
+        std::abs(c.steer) > .35f || std::abs(c.vertical) > .45f || driving || remap))
+        touch::keyboardHints = false;
     if (driving || capturing) {
         keyboard.visible = false;
         key = 0;
@@ -165,6 +175,7 @@ void input(Controls c) {
     } else {
         keys[0x01] = c.menu || c.b;
         keys[0x1c] = c.a;
+        keys[touch::menuExtraScan] = touch::menuExtra(c.x, previous.x, held[touch::menuExtraScan]);
         keys[0xcb] = c.steer < -.35f;
         keys[0xcd] = c.steer > .35f;
         keys[0xc8] = c.vertical > .45f;

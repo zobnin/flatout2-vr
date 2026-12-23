@@ -1,6 +1,9 @@
 #include "d3d9_bridge.h"
 #include "runtime_log.h"
 #include "dxt_shadow.h"
+#ifdef FO2_QUEST
+#include "touch_prompts.h"
+#endif
 #include "vertex_formats.h"
 #include <d3d9.h>
 #include <algorithm>
@@ -201,6 +204,9 @@ D3DPRESENT_PARAMETERS presentation(uint32_t address){
     result.MultiSampleType=static_cast<D3DMULTISAMPLE_TYPE>(p[4]);result.MultiSampleQuality=p[5];result.SwapEffect=static_cast<D3DSWAPEFFECT>(p[6]);result.hDeviceWindow=dxvkAndroidGetWindowHandle();
     result.Windowed=p[8];result.EnableAutoDepthStencil=p[9];result.AutoDepthStencilFormat=static_cast<D3DFORMAT>(p[10]);result.Flags=p[11];result.FullScreen_RefreshRateInHz=p[12];result.PresentationInterval=D3DPRESENT_INTERVAL_IMMEDIATE;return result;
 }
+#ifdef FO2_QUEST
+#include "quest_prompts.inc"
+#endif
 #include "d3d9_locks.inc"
 bool compressedFormat(D3DFORMAT format){return format>=D3DFMT_DXT1&&format<=D3DFMT_DXT5;}
 D3DFORMAT nativeTextureFormat(IDirect3DDevice9* device,D3DFORMAT format,DWORD usage,D3DRESOURCETYPE type){

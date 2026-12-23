@@ -53,6 +53,9 @@ void copyLockBack(uint32_t address,uint32_t subresource){
         auto& texture=*data.compressed.texture;auto& raw=texture.bytes(data.compressed.face,data.compressed.level);
         uint32_t offset=(data.rectangle.top/4)*data.pitch+(data.rectangle.left/4)*texture.blockBytes();
         for(uint32_t row=0;row<data.rows;++row)std::memcpy(raw.data()+offset+row*data.pitch,static_cast<const uint8_t*>(pointer(data.guest))+row*data.pitch,data.rowBytes);
+#ifdef FO2_QUEST
+        if (!data.compressed.level && isPromptSheet(texture)) promptUploadPending = true;
+#endif
         uint32_t width=texture.mipWidth(data.compressed.level),height=texture.mipHeight(data.compressed.level);
         auto pixels=decodeDXT(texture.mode(),width,height,raw.data(),raw.size());
         for(int32_t row=0;row<data.rectangle.bottom-data.rectangle.top;++row)

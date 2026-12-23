@@ -45,6 +45,9 @@
 # Both pause menu layouts add sound options before the remaining race actions.
 0x00493314 insert the VR display item after sound options
 0x00493529 insert the VR display item after sound options
+# Word wrapping can replace the opening # of a leading button tag with a newline.
+0x004965B3 keep the first button intact when there is no earlier word break
+0x004B8EC0 use the localized reset caption with a button on the race HUD
 # Extend the native slider view only when the VR icon has focus.
 0x00499A07 title
 0x00499B4D focus highlight for the VR rows

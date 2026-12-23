@@ -50,6 +50,14 @@ For the [startup updater](../README.md#updates-and-saves), publish a stable GitH
 
 Run `(cd quest && ./gradlew :app:testDebugUnitTest)` for offline tests of release selection, cancellation and download integrity. To test the system prompt, launch an older release build signed with the same key on Quest. Use `adb -s DEVICE_SERIAL logcat -s FO2Update` for diagnostics.
 
+## Touch button prompts
+
+The Quest bridge recognizes the original `pc_buttons` texture by its DXT3 data. It draws the Touch icons in the same sprite rectangles for menu hints, dialogs and inline prompts. A paired keyboard restores the original pixels from the compressed copy. Modded textures with different data are left alone. The game files and translated captions stay unchanged.
+
+On the profile screen check that **A** selects and **X** opens the delete confirmation. Cancel with **B**. In **Configure Controls**, the left Menu button (☰) cancels a pending assignment, leaving B available to bind. LS and RS mean stick clicks, LG and RG mean grips, and LT and RT mean triggers.
+
+The PC game uses the same sprite for two different controls. At the start of **High Jump**, check for **A** beside Start Stunt and **RG** beside Launch. Nudge and the Skip action in **Stone Skipping** also follow the Nitro / Driver Launch binding. In a race, the reset prompt uses the separate Reset binding (**Y** by default). Reassign either control and check both modes again. Start dialogs should keep their button when the caption wraps to a second line.
+
 ## Touch vibration
 
 FlatOut 2 counts the steering axis as a DirectInput force actuator at `0x5614E0`. Its impact routine at `0x55BF10` combines nearby hits and plays a 150 ms square wave with a 75 ms period. The Quest adapter accepts that effect and applies the game's Force Level gain. OpenXR sends the remaining duration to both hands and cancels the pulse on pause or focus loss. The wheel's centring, steering resistance and continuous road effects are excluded.

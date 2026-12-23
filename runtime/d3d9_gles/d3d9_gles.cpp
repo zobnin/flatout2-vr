@@ -1780,7 +1780,7 @@ void drawVirtualKeyboard(int fbW, int fbH, GLuint fbo) {
     overlayQuad(verts, 20, 236, 620, 470, 0x101820E0u);
     overlayQuad(verts, 20, 236, 620, 238, 0x9FE04FFFu);
 #ifdef FO2_QUEST
-    overlayText(verts, 30, 242, "A type   X delete   Y shift   B / right stick close", 0xD8E8D0FFu, 0.9f);
+    overlayText(verts, 30, 242, "A type   X delete   Y shift   B / left stick close", 0xD8E8D0FFu, 0.9f);
 #else
     overlayText(verts, 30, 242, "B:type  Y:delete  X:shift  START:enter  A/L3/R3:close", 0xD8E8D0FFu, 0.9f);
 #endif

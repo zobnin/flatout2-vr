@@ -51,7 +51,9 @@ The installer verifies the new files before replacing the old ones. Cancelling a
 
 ## Touch controls
 
-Use the **left stick** to navigate menus, **A** to confirm and **B** to go back. Click the left stick to open the on-screen keyboard when creating a profile. Use **A** to type, **X** to erase, **Y** for Shift and **B** to close it. You can also navigate with a paired keyboard.
+Use the **left stick** to navigate menus, **A** to confirm and **B** to go back. **X** activates the extra action shown on screen, such as viewing high scores or opening the profile deletion dialog. Menu prompts switch to keyboard icons when you use a paired keyboard.
+
+Click the left stick to open the on-screen keyboard when creating a profile. Use **A** to type, **X** to erase, **Y** for Shift and **B** to close it.
 
 | During a race | Touch control |
 |---|---|
@@ -59,13 +61,15 @@ Use the **left stick** to navigate menus, **A** to confirm and **B** to go back.
 | Accelerate | Right trigger |
 | Brake or reverse | Left trigger |
 | Handbrake | B |
-| Nitro | Right grip |
+| Nitro or launch the driver in stunts | Right grip (RG) |
 | Look back | Hold the left grip |
 | Change camera | X |
 | Reset car | Y |
 | Shift up or down in manual mode | Right stick up or down |
 | Show player list | Click right stick |
 | Pause | Menu button on the left controller |
+
+In stunts, hold **RG** to raise the launch angle and release it to launch the driver. Squeeze it again for a nudge in flight or to bounce off the water in **Stone Skipping**.
 
 To remap an action, open **Options → Configure Controls**. Select the action with **A**, release the controls, then press the new button or move the stick or trigger. The left menu button cancels the assignment.
 

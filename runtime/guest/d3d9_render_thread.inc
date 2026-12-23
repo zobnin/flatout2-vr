@@ -259,7 +259,11 @@ void execDevice(const Cmd& c){
         d->StretchRect(static_cast<IDirect3DSurface9*>(c.obj2),(a[6]&1)?&r[0]:nullptr,static_cast<IDirect3DSurface9*>(const_cast<void*>(c.p1)),(a[6]&2)?&r[1]:nullptr,static_cast<D3DTEXTUREFILTERTYPE>(a[5]));break;}
     case 37:d->SetRenderTarget(a[1],static_cast<IDirect3DSurface9*>(c.obj2));break;
     case 39:d->SetDepthStencilSurface(static_cast<IDirect3DSurface9*>(c.obj2));break;
-    case 41:d->BeginScene();break;
+    case 41:
+#ifdef FO2_QUEST
+        refreshTouchPrompts();
+#endif
+        d->BeginScene();break;
     case 42:d->EndScene();break;
     case 43:d->Clear(a[1],static_cast<const D3DRECT*>(c.p0),a[3],a[4],f32(a[5]),a[6]);break;
     case 44:d->SetTransform(static_cast<D3DTRANSFORMSTATETYPE>(a[1]),static_cast<const D3DMATRIX*>(c.p0));break;
@@ -328,6 +332,9 @@ void exec(const Cmd& c){
         if(c.obj2){
             auto& t=*static_cast<CompressedTexture*>(c.obj2);auto& raw=t.bytes(0,level);
             std::memcpy(raw.data(),c.p0,std::min<size_t>(raw.size(),c.a[1]));
+#ifdef FO2_QUEST
+            if (!level && isPromptSheet(t)) promptUploadPending = true;
+#endif
             const uint32_t w=t.mipWidth(level),h=t.mipHeight(level);
             std::vector<uint8_t> pixels;
             if(c.p1){  // decoded by a worker: uploaded as it is, or through LockRect/UnlockRect when the texture needs that
