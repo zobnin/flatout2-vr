@@ -11,7 +11,7 @@ Switch to the driver’s seat with **X**, look through the side window as a riva
 The port is experimental. Testing on Quest 3 has covered career races, single races and stunt events. Performance varies with the track, the number of cars and the selected resolution.
 
 - Races run in stereo with head tracking in both cockpit and external views. Menus appear on a virtual screen.
-- In the cockpit, the driver's hands follow the steering wheel as you steer with the left stick. The view uses the driver's seating position in each car. The windows reflect the sky and show cracks after impacts.
+- In the cockpit, the driver's hands follow the steering wheel as you steer with the left stick. The view uses the driver's seating position in each car. The clear windows catch glints of sunlight and show cracks after impacts.
 - The triggers give you independent analog throttle and brake control. You can remap driving actions in the game.
 - You can adjust resolution, refresh rate, the FPS counter and the race HUD from the pause menu. Up to 8× anisotropic filtering keeps road textures clearer in the distance.
 - The original PC game hides the wheels on distant cars while their bodies are still visible. The Quest port keeps the wheels visible without increasing the overall draw distance.
