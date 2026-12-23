@@ -10,6 +10,8 @@ c++ "${flags[@]}" quest/tests/stereo.cpp -o work/test-stereo
 work/test-stereo
 c++ "${flags[@]}" quest/tests/display.cpp -o work/test-display
 work/test-display
+c++ "${flags[@]}" quest/tests/scene_swapchains.cpp -o work/test-scene-swapchains
+work/test-scene-swapchains
 c++ "${flags[@]}" quest/tests/visibility.cpp -o work/test-visibility
 work/test-visibility
 c++ "${flags[@]}" quest/tests/stadium.cpp -o work/test-stadium

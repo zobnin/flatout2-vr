@@ -4,6 +4,7 @@
 #include "bridge.h"
 #include "visibility.h"
 #include "handoff.h"
+#include "scene_swapchains.h"
 #include "fps.h"
 #include "frame_trace.h"
 #include "display.h"
@@ -98,10 +99,17 @@ struct Swapchain {
             return false;
         }
         uint32_t n{};
-        XR(xrEnumerateSwapchainImages(handle, 0, &n, nullptr));
-        images.assign(n, {XR_TYPE_SWAPCHAIN_IMAGE_OPENGL_ES_KHR});
-        XR(xrEnumerateSwapchainImages(handle, n, &n,
-                                      reinterpret_cast<XrSwapchainImageBaseHeader*>(images.data())));
+        result = xrEnumerateSwapchainImages(handle, 0, &n, nullptr);
+        if (XR_SUCCEEDED(result) && n) {
+            images.assign(n, {XR_TYPE_SWAPCHAIN_IMAGE_OPENGL_ES_KHR});
+            auto* data = reinterpret_cast<XrSwapchainImageBaseHeader*>(images.data());
+            result = xrEnumerateSwapchainImages(handle, n, &n, data);
+        }
+        if (XR_FAILED(result) || !n) {
+            LOG("Cannot enumerate swapchain images (%d)", int(result));
+            destroy();
+            return false;
+        }
         return true;
     }
 
@@ -115,7 +123,7 @@ struct Swapchain {
     GLuint acquire(bool early = false, bool keepReleased = false) {
         if (!acquired) acquired = acquireIndex();
         const GLuint image = images[*acquired].image;
-        if (early && image == released) return 0;
+        if (early && keepReleased && image == released) return 0;
         XrSwapchainImageWaitInfo wi{XR_TYPE_SWAPCHAIN_IMAGE_WAIT_INFO};
         wi.timeout = early ? 0 : XR_INFINITE_DURATION;
         const auto result = xrWaitSwapchainImage(handle, &wi);
@@ -160,12 +168,13 @@ struct Runtime {
     XrInstance instance{};
     XrSession session{};
     XrSpace local{}, view{};
-    Swapchain scene, counter, retired, pendingScene;
+    SceneSwapchains<Swapchain> scene;
+    Swapchain counter, retired, pendingScene;
     XrSwapchainCreateInfo sceneInfo{XR_TYPE_SWAPCHAIN_CREATE_INFO};
     EyeSize activeSize{};
     DisplaySettings settings;
     DisplayRates rates;
-    bool borrowed{}, queued{};
+    bool queued{};
     FrameHandoff::Timing shownTiming{};
     static constexpr int counterWidth = 144, counterHeight = 40;
     FrameRate rate;
@@ -181,12 +190,13 @@ struct Runtime {
     XrSessionState state = XR_SESSION_STATE_UNKNOWN;
     XrVector3f origin{};
     Camera shown{}, prediction{};
-    bool running{}, centered{}, haveImage{};
+    bool running{}, centered{};
     std::string lastMessage;
     unsigned frames = 0;
 
     void resetPace() {
         rate.reset();
+        scene.resetPace();
         trace.reset();
         lastTimeouts = exchange.frames.timeoutCount();
     }
@@ -195,11 +205,11 @@ struct Runtime {
         exchange.frames.stop();
         stopGame();
         trace.save();
-        if (borrowed || retired.handle) {
+        if (scene.writing() || retired.handle) {
             exchange.frames.withdraw();
             glFinish();
             XrSwapchainImageReleaseInfo info{XR_TYPE_SWAPCHAIN_IMAGE_RELEASE_INFO};
-            xrReleaseSwapchainImage(borrowed ? scene.handle : retired.handle, &info);
+            xrReleaseSwapchainImage(retired.handle ? retired.handle : scene.writer().handle, &info);
             retired.destroy();
         }
         if (local) xrDestroySpace(local);
@@ -322,16 +332,17 @@ struct Runtime {
         sc.arraySize = 2;
         sceneInfo = sc;
         activeSize = sizes[settings.selected];
-        if (!createScene(scene, activeSize)) {
-            if (activeSize == EyeSize{} || !createScene(scene, {}))
+        if (!createScene(scene.front, activeSize)) {
+            if (activeSize == EyeSize{} || !createScene(scene.front, {}))
                 throw std::runtime_error("Cannot allocate OpenXR render target");
             activeSize = {};
             settings.selected = defaultSize;
         }
         if (settings.showFps && !ensureCounter()) settings.showFps = false;
+        createSpare();
         displayMenu.sync(settings);
-        LOG("OpenXR initialized, %zu swapchain images, %dx%d per eye, direct array, FPS counter %s",
-            scene.images.size(), activeSize.w, activeSize.h, settings.showFps ? "on" : "off");
+        LOG("OpenXR initialized, %dx%d per eye, direct array, FPS counter %s",
+            activeSize.w, activeSize.h, settings.showFps ? "on" : "off");
     }
 
     bool ensureCounter() {
@@ -348,6 +359,14 @@ struct Runtime {
         info.width = size.w;
         info.height = size.h;
         return chain.create(session, info);
+    }
+
+    void createSpare() {
+        // One chain is sufficient for correctness. A second lets GL start
+        // without waiting for the compositor to finish with the first.
+        createScene(scene.spare, activeSize);
+        LOG("Scene swapchain images %zu + %zu at %dx%d per eye",
+            scene.front.images.size(), scene.spare.images.size(), activeSize.w, activeSize.h);
     }
 
     bool requestRate(float hz) {
@@ -538,14 +557,13 @@ struct Runtime {
             } else if (state == XR_SESSION_STATE_STOPPING) {
                 // Android can pause the GL thread mid-draw. Keep that one
                 // swapchain alive until its image is returned after resume.
-                if (borrowed) {
+                if (scene.writing()) {
                     if (exchange.frames.withdraw()) {
                         glFinish();
-                        scene.release();
+                        scene.release(false);
                     } else {
-                        std::swap(scene, retired);
+                        std::swap(scene.writer(), retired);
                     }
-                    borrowed = false;
                 }
                 XR(xrEndSession(session));
                 running = false;
@@ -555,7 +573,6 @@ struct Runtime {
                 pendingScene.destroy();
                 counterValue.reset();
                 queued = false;
-                haveImage = false;
                 trace.save();
             } else if (state == XR_SESSION_STATE_EXITING || state == XR_SESSION_STATE_LOSS_PENDING)
                 return false;
@@ -620,15 +637,15 @@ struct Runtime {
         std::vector<uint32_t> pixels(width * height, 0xff221811);
         drawText(pixels.data(), width, height, "FLATOUT 2 VR", height / 2 - 110, 6, 0xff41acff);
         drawText(pixels.data(), width, height, text, height / 2 + 34, 3, 0xfff8f7f5);
-        glBindTexture(GL_TEXTURE_2D_ARRAY, scene.acquire());
+        glBindTexture(GL_TEXTURE_2D_ARRAY, scene.front.acquire());
         glTexSubImage3D(GL_TEXTURE_2D_ARRAY, 0, 0, 0, 0, width, height, 1, GL_RGBA, GL_UNSIGNED_BYTE,
                         pixels.data());
         glBindTexture(GL_TEXTURE_2D_ARRAY, 0);
         glFlush();
-        scene.release();
+        scene.front.release();
         lastMessage = text;
         shown = {};
-        haveImage = true;
+        scene.haveImage = true;
     }
 
     void updateCounter(int value) {
@@ -682,12 +699,11 @@ struct Runtime {
             retired.destroy();
         }
         const auto& error = status();
-        if (borrowed) {
+        if (scene.writing()) {
             auto done = exchange.frames.take(deadline);
             if (!done) return false;
-            if (done->texture != scene.writing)
+            if (done->texture != scene.writing())
                 throw std::runtime_error("Renderer returned the wrong OpenXR texture");
-            borrowed = false;
             if (done->valid && error.empty()) {
                 if (frames++ == 0 || shown.stereo != done->camera.stereo || frames % 600 == 0)
                     LOG("Guest frame %u, %s", frames, done->camera.stereo ? "stereo" : "menu");
@@ -696,42 +712,36 @@ struct Runtime {
 #ifndef NDEBUG
                 capture(done->texture);
 #endif
-                scene.release();
-                haveImage = true;
+                scene.release(true);
                 return true;
             }
-            scene.release();
-            haveImage = false;
+            scene.release(false);
         }
         if (!error.empty()) {
-            if (!haveImage || lastMessage != error) panel(error);
-        } else if (!haveImage && !frames) {
+            if (!scene.haveImage || lastMessage != error) panel(error);
+        } else if (!scene.haveImage && !frames) {
             panel("Loading game...");
         }
         return false;
     }
 
     void offerImage(bool early = false) {
-        if (borrowed || retired.handle || !status().empty()) return;
-        if (early && (pendingScene.handle || scene.images.size() < 2)) return;
+        if (scene.writing() || retired.handle || !status().empty()) return;
         // Never replace a swapchain while the GL thread holds an image.
         if (pendingScene.handle) {
+            if (early) return;
             glFinish();
-            std::swap(scene, pendingScene);
-            pendingScene.destroy();
+            scene.destroy();
+            std::swap(scene.front, pendingScene);
             activeSize = sizes[settings.selected];
-            haveImage = false;
+            createSpare();
             resetPace();
             LOG("Direct render size %dx%d per eye", activeSize.w, activeSize.h);
         }
-        const auto image = scene.acquire(early, haveImage);
+        const auto image = scene.acquire(early, shown.stereo);
         if (!image) return;
-        // A single-image runtime has no spare for repeats. Never submit an
-        // image that is being written, even if GL misses the next deadline.
-        if (image == scene.released) haveImage = false;
         // FrameHandoff copies the XR thread's pose together with this image.
         prediction.size = activeSize;
-        borrowed = true;
         exchange.frames.offer(image, prediction);
     }
 
@@ -760,12 +770,13 @@ struct Runtime {
         bool recover = false;
         if (fs.shouldRender) {
             locate(fs.predictedDisplayTime + fs.predictedDisplayPeriod);
+            scene.observeDisplayTime(fs.predictedDisplayTime, fs.predictedDisplayPeriod);
             const bool wasStereo = shown.stereo;
-            const bool racing = haveImage && wasStereo && !pendingScene.handle &&
+            const bool racing = scene.haveImage && wasStereo && !pendingScene.handle &&
                                 state == XR_SESSION_STATE_FOCUSED;
             // At 72 Hz a busy scene can spend much of the 13.9 ms budget
             // inside xrEndFrame. Use the spare image at every refresh rate.
-            const bool overlap = racing && period > 0ns && scene.images.size() > 1;
+            const bool overlap = racing && period > 0ns && scene.canOverlap();
             // Budget from xrWaitFrame, so slow input/pose queries eat into
             // the grace period instead of pushing the submission further out.
             const auto deadline = overlap ? wake + std::min(period / 5, nanoseconds(1750us))
@@ -777,7 +788,7 @@ struct Runtime {
             const bool fresh = recovered || updateImage(deadline);
             const auto pickupMs = duration<double, std::milli>(Clock::now() - pickup).count();
             queued = false;
-            if (!haveImage) {
+            if (!scene.haveImage) {
                 XR(xrEndFrame(session, &end));
                 offerImage();
                 return;
@@ -787,9 +798,9 @@ struct Runtime {
                 // Overlap the next draw with the HUD and xrEndFrame. Only
                 // release the next image in a later submission.
                 if (fresh) {
-                    if (!borrowed) offerImage(true);
-                    early = borrowed;
-                } else recover = borrowed;
+                    offerImage(true);
+                    early = scene.writing() != 0;
+                } else recover = scene.writing() != 0;
             }
             const auto [width, height] = activeSize;
             if (shown.stereo) {
@@ -799,13 +810,13 @@ struct Runtime {
                 for (int i = 0; i < 2; ++i) {
                     eyes[i].pose = shown.pose[i];
                     eyes[i].fov = shown.fov[i];
-                    eyes[i].subImage = {scene.handle, {{0, 0}, {width, height}}, uint32_t(i)};
+                    eyes[i].subImage = {scene.front.handle, {{0, 0}, {width, height}}, uint32_t(i)};
                 }
                 layers[0] = reinterpret_cast<XrCompositionLayerBaseHeader*>(&world);
             } else {
                 screen.space = local;
                 screen.eyeVisibility = XR_EYE_VISIBILITY_BOTH;
-                screen.subImage = {scene.handle, {{0, 0}, {width, height}}, 0};
+                screen.subImage = {scene.front.handle, {{0, 0}, {width, height}}, 0};
                 screen.pose = identity;
                 screen.pose.position = {origin.x, origin.y, origin.z - 2.f};
                 screen.size = {2.56f, 1.92f};
@@ -821,7 +832,7 @@ struct Runtime {
                 if (settings.showFps && !counterValue) updateCounter(-1);
                 if (shown.stereo)
                     trace.record(fs.predictedDisplayTime, frames, settings.actual, fresh, recovered,
-                                 early, shown, shownTiming, pickupMs, scene.released, scene.writing);
+                                 early, shown, shownTiming, pickupMs, scene.front.released, scene.writing());
                 if (auto sample = rate.tick(fs.predictedDisplayTime, shown.stereo, fresh)) {
                     const unsigned timeouts = exchange.frames.timeoutCount();
                     LOG("Pace %s %.2f FPS new=%u repeat=%u seconds=%.3f timeouts=%u eye=%dx%d Hz=%.1f",

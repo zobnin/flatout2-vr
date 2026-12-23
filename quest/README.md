@@ -141,7 +141,13 @@ The port reads the game's list of updated scene nodes at `0x47374A` before the s
 
 The renderer uses temporary copies of rigid body matrices for track props and restores all transforms and pointers after drawing. Physics, steering and headset tracking keep their original timing. Interpolation targets a delay of 6 ms behind the latest simulation sample, capped at 15 ms. A camera cut or teleport skips the blend. After a repeated or skipped display prediction or more than two physics steps between samples, interpolation resumes after eight regular intervals.
 
-OpenXR lends one acquired image to the render thread at a time. The image carries its own predicted eye poses and display time. GPU fences protect the image across the two EGL contexts. The render thread returns the image at Present and waits for the next one. There is no full-screen copy on the presentation path. The headset can reuse the last released image while the game renders the next one. If OpenXR returns that image for drawing, the renderer reserves a different image before releasing the original unchanged. With only one image available, repeats are disabled during drawing.
+OpenXR lends one acquired image to the render thread at a time. The image carries its own predicted eye poses and display time. GPU fences protect the image across the two EGL contexts. The render thread returns the image at Present and waits for the next one. There is no full-screen copy on the presentation path.
+
+Stereo gameplay normally alternates between two scene swapchains. While the compositor uses one, GL can draw into the other. The chains switch roles only when GL returns a valid frame and OpenXR releases its image. This keeps the last frame available for repeats without queuing extra draws. Menus use a single chain.
+
+Under heavy GPU load, alternating chains can make the intervals between new images less even. When the predicted display time jumps by more than 1.5 display periods, the renderer uses a single chain for the next eight regular intervals. This requires at least two images in that chain. Repeating a frame on schedule does not trigger the switch.
+
+The `Scene swapchain images` log reports the image count in each chain. At 2064×2208 per eye, three extra stereo RGBA8 images take about 104 MiB before driver overhead or compression. If allocation fails, the game keeps using the first chain. On that path, if OpenXR returns the displayed image for drawing, the renderer reserves a different image before releasing the original unchanged. With only one image available, repeats are disabled during drawing.
 
 During stereo gameplay at all refresh rates, the XR thread tries to lend the next image before submitting the current one. It only does this if a different image is available immediately. If a frame misses its submission, the XR thread repeats the previous image with its original pose and can collect the late frame after submission. It reserves that frame for the next refresh before letting GL start another draw. The recovery window ends half a display period after the XR thread wakes. Once both eyes are drawn, GL can discard depth and stencil. Only colour goes to OpenXR.
 
@@ -159,7 +165,7 @@ The debug APK keeps the last 21,600 stereo submissions in memory. When the XR se
 
 To check motion at steady speed, compare distances between consecutive fresh frames at equal display intervals. The `game_x/y/z` columns give the camera position before interpolation and `render_x/y/z` give the position used to draw the scene. Both exclude head tracking. The rendered distances should stay nearly constant when `physics_ticks` advances alternately by one and two. The `motion_lag_ms` column gives the interpolation delay applied to the camera. Check the cockpit and chase views, look back, reset the car and resume a paused race.
 
-In stunt events, compare `new`, `early` and `recovered` during the countdown, approach and flight. Check a second throw and a crash with detached parts.
+In stunt events, compare `new`, `early` and `recovered` during the countdown, approach and flight. Check a second throw and a crash with detached parts. Change the resolution while paused, resume, then suspend and resume the headset. Check the image counts and dimensions each time the chains are recreated.
 
 At submission, `shown_texture` identifies the displayed image and `render_texture` identifies the image lent to GL. A zero means no image is out. The two nonzero IDs should always differ.
 
