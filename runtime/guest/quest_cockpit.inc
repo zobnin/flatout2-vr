@@ -184,7 +184,7 @@ struct QuestCockpit {
     struct Window { uint32_t batch; bool wasHidden; };
     std::vector<Window> windows;
     bool windowPass{}, drawingGlass{};
-    uint32_t driverFlags{}, wheelFlags{}, bones{};
+    uint32_t driverFlags{}, wheelFlags{}, wheelBatch{}, bones{};
     struct UpperBody { Matrix head; Arms arms; } saved{};
     static_assert(sizeof(UpperBody) == (quest::cockpit::boneCount - quest::cockpit::headBone) * sizeof(Matrix));
 
@@ -194,6 +194,15 @@ struct QuestCockpit {
         if (!(before & hidden)) return 0;
         write32(node + flags, before & ~hidden);
         return node + flags;
+    }
+
+    // The wheel's first LOD has one interior batch. Match that instance,
+    // since the rest of the cabin uses the same material and buffers.
+    static uint32_t steeringBatch(uint32_t wheel) {
+        const auto model = wheel ? read32(wheel + 0xF0) : 0;
+        if (!model) return 0;
+        const auto first = read32(model + 0x30);
+        return first && read32(model + 0x34) == first + 4 ? read32(first) : 0;
     }
 
     void revealWindows() {
@@ -232,7 +241,9 @@ struct QuestCockpit {
         if (!inCockpit || current != car || driverFlags || wheelFlags || bones || !windows.empty() ||
             read32(car + ejected)) return;
         if (showGlass) revealWindows();
-        wheelFlags = reveal(read32(car + wheelNode));
+        const auto wheel = read32(car + wheelNode);
+        wheelFlags = reveal(wheel);
+        wheelBatch = steeringBatch(wheel);
         const uint32_t driver = read32(car + driverNode);
         if (!driver || !segments || !seat.calibrated || read32(driver + 0x118) != car + pose) return;
         driverFlags = reveal(driver);
@@ -255,7 +266,7 @@ struct QuestCockpit {
         if (bones) std::memcpy(ptr(bones, sizeof saved), &saved, sizeof saved);
         if (driverFlags) write32(driverFlags, read32(driverFlags) | hidden);
         if (wheelFlags) write32(wheelFlags, read32(wheelFlags) | hidden);
-        driverFlags = wheelFlags = bones = 0;
+        driverFlags = wheelFlags = wheelBatch = bones = 0;
     }
 };
 

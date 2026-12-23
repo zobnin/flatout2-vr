@@ -97,6 +97,8 @@ The port samples the local driver's straight-ahead pose to locate the eyes relat
 
 FlatOut 2 normally hides the driver, steering wheel and windows in the interior view. The Quest port temporarily shows the driver and wheel and shrinks the driver's head into the collar for the cockpit draw. It interpolates the four arm bones between adjacent frames of the game's steering animation. The original pose, visibility flags and camera are restored after drawing. Steering input, physics and game files are unchanged.
 
+The cockpit steering wheel has 24 segments around the outside instead of 12. The renderer doubles the wheel's triangle count by splitting long rim edges and moving the new vertices onto the arc. It keeps the original spokes, hub and texture seams. Hooks at `0x5AD64E` and `0x5AD654` mark only the local wheel's indexed draw. The render thread reuses the refined mesh while its source vertices and indices stay the same.
+
 Eye calibration and head scaling use the head centre from the skeleton's bind pose. After an ejection, the physics head can still hold its last position on the track. Using that position as the scaling pivot stretched the face across the cockpit when the driver returned to the seat.
 
 The cockpit HUD uses [Saikava's race and derby layouts](https://github.com/Saikava/flatout2-vr/blob/3b609a6dc2e75ec16ca6849cc94929031ba074e2/src/render.cpp#L2707-L2757). The wheel hub sets the angles of the instruments relative to the seated eye. On first use, the port tests nine rays per instrument against the body mesh and brings the 73.2 cm radius closer if needed. The `Cockpit HUD` log reports the selected layout, radius and hub angles.

@@ -4623,14 +4623,20 @@ bool IDirect3DDevice9GLES::drawQuestStream(D3DPRIMITIVETYPE type, INT base, UINT
     using namespace quest::dashboard;
     const auto& stream = m_streams[0];
     const bool sprites = pass == Pass::Instruments || pass == Pass::Particles;
-    if (!m_camera.stereo || m_rtFlip || !stream.buffer || stream.stride != 24 ||
-        (!sprites && !stream.buffer->lazyStorage()) || base < 0 || m_boundIB->getFormat() != D3DFMT_INDEX16)
+    const bool wheel = quest::renderScene.steeringWheel;
+    if (!m_camera.stereo || m_rtFlip || !stream.buffer || base < 0 || m_boundIB->getFormat() != D3DFMT_INDEX16)
         return false;
+    if (wheel) {
+        if (stream.stride != sizeof(quest::cockpit::SteeringWheel::Vertex) ||
+            (type != D3DPT_TRIANGLELIST && type != D3DPT_TRIANGLESTRIP)) return false;
+    } else if (stream.stride != 24 || (!sprites && !stream.buffer->lazyStorage())) {
+        return false;
+    }
 
     for (const auto& e : currentElements()) {
         if (e.Stream == 0xff) break;
         if (e.Stream != 0) return false;
-        // Bound client reads to the supported position, colour and UV fields.
+        // Bound client reads to the supported position, colour, normal and UV fields.
         unsigned bytes;
         switch (e.Type) {
             case D3DDECLTYPE_FLOAT3: bytes = 12; break;
@@ -4642,7 +4648,7 @@ bool IDirect3DDevice9GLES::drawQuestStream(D3DPRIMITIVETYPE type, INT base, UINT
         }
         if (e.Offset + bytes > stream.stride) return false;
     }
-    const GLsizei count = primitiveCountToVertexCount(type, prims);
+    GLsizei count = primitiveCountToVertexCount(type, prims);
     if (count <= 0 || (uint64_t(start) + count) * sizeof(uint16_t) > m_boundIB->getLength()) return false;
     const auto* indices = reinterpret_cast<const uint16_t*>(m_boundIB->getData()) + start;
     // The game's MinVertexIndex / NumVertices can understate the range.
@@ -4651,6 +4657,14 @@ bool IDirect3DDevice9GLES::drawQuestStream(D3DPRIMITIVETYPE type, INT base, UINT
     if (offset + (last + 1) * stream.stride > stream.buffer->cpuLength()) return false;
 
     const auto* vertices = stream.buffer->cpuData() + offset;
+    if (wheel) {
+        if (!m_steeringWheel.update(vertices, last + 1, indices, count, type == D3DPT_TRIANGLESTRIP))
+            return false;
+        vertices = reinterpret_cast<const uint8_t*>(m_steeringWheel.vertices.data());
+        indices = m_steeringWheel.indices.data();
+        count = GLsizei(m_steeringWheel.indices.size());
+        type = D3DPT_TRIANGLELIST;
+    }
     auto submit = [&](Card card, unsigned first, unsigned length) {
         m_spriteCard = card;
         if (!prepareDraw(vertices, stream.stride, 0) || expNoDraw() == 1) return;
@@ -4658,7 +4672,7 @@ bool IDirect3DDevice9GLES::drawQuestStream(D3DPRIMITIVETYPE type, INT base, UINT
         DrawTimer timer;
         drawViews([&] { glDrawElements(convertPrimitiveType(type), length, GL_UNSIGNED_SHORT, indices + first); });
     };
-    if (sprites && type == D3DPT_TRIANGLELIST && start == 0 && count % 6 == 0 && last + 1 == unsigned(count/6)*4)
+    if (!wheel && sprites && type == D3DPT_TRIANGLELIST && start == 0 && count % 6 == 0 && last + 1 == unsigned(count/6)*4)
         drawSprites(view.band, pass == Pass::Particles, vertices, count/6, submit);
     else
         submit(Panel, 0, count);

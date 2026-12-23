@@ -14,7 +14,7 @@ struct SceneView {
     XrVector3f headOffset{};
     float tanX{}, tanY{};
     SceneSample sample{};
-    bool sky{};
+    bool sky{}, steeringWheel{};
     CarClip clip{};
     CockpitGlass glass{};
 
@@ -216,6 +216,7 @@ inline void setRenderScene(const SceneView& scene) {
 SceneView predictedScene();
 void queueScene(const SceneView& scene);
 void queueCarClip(CarClip clip);
+void queueSteeringWheel(bool active);
 void queueCockpitGlass(CockpitGlass glass);
 void queueViewportFade(bool active);
 } // namespace quest

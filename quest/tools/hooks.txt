@@ -16,6 +16,9 @@
 0x0055748A before testing the blended pass count returned by Begin
 0x004CB6AC begin flares and lights
 0x004CB848 end lights before car windows
+# All indexed material paths converge here with the mesh batch in ESI.
+0x005AD64E begin the local cockpit steering wheel draw
+0x005AD654 end the local cockpit steering wheel draw
 # Dynamic material constants are ready here. ESI identifies the window batch.
 0x005B115C begin local cockpit glass before BatchDraw
 0x005B1161 end local cockpit glass after BatchDraw

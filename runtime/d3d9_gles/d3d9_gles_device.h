@@ -3,6 +3,7 @@
 #ifdef FO2_QUEST
 #include "bridge.h"
 #include "dashboard.h"
+#include "steering_wheel.h"
 #endif
 #include "d3d9_gles.h"
 #include "d3d9_gles_state.h"
@@ -229,6 +230,7 @@ private:
     template<class Draw> void drawViews(Draw draw);
 #ifdef FO2_QUEST
     quest::Camera m_camera{};
+    quest::cockpit::SteeringWheel m_steeringWheel;
     quest::RenderTargets m_views;
     void beginQuestImage(bool driving);
     bool drawQuestStream(D3DPRIMITIVETYPE type, INT base, UINT start, UINT prims);

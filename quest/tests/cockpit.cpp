@@ -1,5 +1,6 @@
 #include "cockpit.h"
 #include "dashboard_fit.h"
+#include "steering_wheel.h"
 #include "visibility.h"
 #include "motion.h"
 #include <cassert>
@@ -251,9 +252,15 @@ void testDraw() {
     store(head + 0x30, C::Point{212,-7,389});
     write32(driver + C::flags, 0x203);
     write32(wheel + C::flags, 0x12);
+    constexpr uint32_t model = 0x36000, list = 0x37000, batch = 0x38000;
+    write32(wheel + 0xF0, model);
+    write32(model + 0x30, list);
+    write32(model + 0x34, list+4);
+    write32(list, batch);
     cockpit.show(car + 4, true);
-    assert(read32(driver + C::flags) == 0x203);
+    assert(read32(driver + C::flags) == 0x203 && !cockpit.wheelBatch);
     cockpit.show(car, true);
+    assert(cockpit.wheelBatch == batch);
     assert(read32(driver + C::flags) == 0x201 && read32(wheel + C::flags) == 0x10);
     const auto draw = C::load<C::UpperBody>(car + C::headPose);
     closeTo(draw.head[8], .01f);
@@ -270,13 +277,58 @@ void testDraw() {
     }
     write32(driver + C::flags, 0x211);
     cockpit.restore();
+    assert(!cockpit.wheelBatch);
     assert(read32(driver + C::flags) == 0x213 && read32(wheel + C::flags) == 0x12);
     assert(!std::memcmp(ptr(car + C::headPose, sizeof saved), &saved, sizeof saved));
     write32(car + C::wheelNode, 0);
     cockpit.show(car, false);
-    assert(read32(driver + C::flags) == 0x211 && !cockpit.wheelFlags);
+    assert(read32(driver + C::flags) == 0x211 && !cockpit.wheelFlags && !cockpit.wheelBatch);
     cockpit.restore();
     write32(car + C::wheelNode, wheel);
+}
+
+void testSteeringWheel() {
+    using Wheel = quest::cockpit::SteeringWheel;
+    // Two faces share a 30 degree chord. The list duplicates the ends
+    // at a texture seam, while the strip shares them and starts with a restart.
+    const float x = .17f * std::cos(.2617994f), y = .17f * std::sin(.2617994f);
+    Wheel::Vertex v[] = {
+        {}, {{x,-y,0}, {1,-1,0}, 0,0}, {{x,y,0}, {1,1,0}, 1,0},
+        {{.13f,0,0}, {0,0,1}, 0,1}, {{.15f,0,-.025f}, {0,0,-1}, 1,1},
+        {{x,-y,0}, {1,-1,0}, 0,1}, {{x,y,0}, {1,1,0}, 1,1}
+    };
+    const auto* bytes = reinterpret_cast<const uint8_t*>(v);
+    Wheel w;
+    const uint16_t list[] = {3,1,2, 6,5,4};
+    assert(w.update(bytes, 7, list, 6, false));
+    assert(w.indices.size() == 12 && w.vertices.size() == 8);
+    for (unsigned i : {6,7}) {
+        const auto& m = w.vertices[i];
+        closeTo(m.position[0], .17f);
+        closeTo(m.position[1], 0);
+        closeTo(m.normal[0], 1);
+        closeTo(m.u, .5f);
+    }
+    assert(w.vertices[6].v != w.vertices[7].v);
+    const uint16_t strip[] = {3,3,3,1,2,4};
+    assert(w.update(bytes, 5, strip, 6, true));
+    assert(w.vertices.size() == 5 && w.indices.size() == 12);
+    // Both halves of the original edge still have opposite winding.
+    const auto directed = [&](int a, int b) {
+        unsigned n = 0;
+        for (size_t i = 0; i < w.indices.size(); i += 3)
+            for (int j = 0; j < 3; ++j)
+                n += w.indices[i+j] == a && w.indices[i+(j+1)%3] == b;
+        return n;
+    };
+    for (int i : {0,1}) assert(directed(i,4) == 1 && directed(4,i) == 1);
+    v[1].u = .2f; // Same buffer, new car.
+    assert(w.update(bytes, 5, strip, 6, true));
+    closeTo(w.vertices.back().u, .6f);
+    assert(!w.update(bytes, 4, strip, 6, true));
+    assert(!w.update(bytes, 7, list, 5, false));
+    v[1].position = {}; // Hub and spokes alone must never be rounded.
+    assert(!w.update(bytes, 5, strip, 6, true));
 }
 
 void testWindows() {
@@ -632,6 +684,7 @@ void testMotionBindings() {
 int main() {
     testView();
     testDraw();
+    testSteeringWheel();
     testWindows();
     testReseat();
     testMotion();

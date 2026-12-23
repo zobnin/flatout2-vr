@@ -1911,6 +1911,11 @@ quest::stadium::Material stadiumMaterial(uint32_t material) {
 
 extern "C" void recomp_hook(uint32_t va){
 #ifdef FO2_QUEST
+    if (va == 0x005AD64E || va == 0x005AD654) {
+        if (cockpit.wheelBatch && g_esi == cockpit.wheelBatch)
+            quest::queueSteeringWheel(va == 0x005AD64E);
+        return;
+    }
     if (va == 0x0055735C || va == 0x0055748A) {
         const auto material = stadiumMaterial(g_edi);
         if (va == 0x0055735C) {
