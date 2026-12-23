@@ -1874,7 +1874,7 @@ void addPauseDisplayItem() {
     const uint32_t sound = pauseItems + (count - 1) * 0x40;
     if (read32(sound + 0x34) != soundAction || read32(sound + 0x38) != sliderView) return;
     if (!displayData) {
-        constexpr char16_t caption[] = u"VR Display";
+        constexpr char16_t caption[] = u"VR DISPLAY";
         std::lock_guard<MachineMutex> lock(machine);
         displayData = allocate(sizeof(PauseDisplay));
         std::memset(ptr(displayData, sizeof(PauseDisplay)), 0, sizeof(PauseDisplay));
