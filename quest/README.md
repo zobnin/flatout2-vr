@@ -105,7 +105,7 @@ The player HUD pass runs from `0x477EDF` through the final sprite flush at `0x47
 
 **Cockpit Glass** defaults to On and uses the sixth field of `vr-display.cfg`. After `SetCarView`, the port clears the hidden bit on the local car's window batches for this view. In the window pass, hooks at `0x5B115C` and `0x5B1161` mark each of those draws as intact or broken in the render queue. GLES draws the outward-facing layer from inside, tests depth against the cabin and skips depth writes so smoke and sparks remain visible through the glass.
 
-Intact windows use the track's environment map. The render thread mirrors the reflection vertically around eye height, reduces tint and reflection strength to 30% and scales sun glints to 9%. It restores the cached shader constants before the next draw. Broken windows keep the game's damage shader. There is no extra scene render. Blending still costs GPU time in both eyes.
+Intact windows add only sun glints at 9% of their original strength. The render thread sets full transmission and disables Fresnel reflections so the glass leaves the scene colour and brightness unchanged outside the glints. It still mirrors the environment map vertically around eye height to sample the glints from its alpha channel. It restores the cached shader constants before the next draw. Broken windows keep the game's damage shader.
 
 To check on Quest, switch **Cockpit Glass** off and on in the same car, then compare the windscreen, side windows and rear window before and after a crash. Check the view through cracks, a restart, the chase camera and a rival driving the same model. For a timing comparison, keep the track, resolution, refresh rate and head direction fixed and compare fresh images and repeats in `Pace stereo`.
 

@@ -43,9 +43,8 @@ static void testGlassConstants() {
         expected[22 * 4 + i] *= .09f;
     }
     expected[5 * 4 + 3] = 3.2f - original[5 * 4 + 3];
-    expected[32 * 4 + 3] = .925f;
-    expected[33 * 4] = .075f;
-    expected[33 * 4 + 1] = .15f;
+    expected[32 * 4 + 3] = 1.f;
+    expected[33 * 4] = expected[33 * 4 + 1] = 0.f;
     Registers program;
     for (int pane = 0; pane < 2; ++pane) {
         commitGlassConstants(pipeline, program);
@@ -55,7 +54,7 @@ static void testGlassConstants() {
     }
     pipeline.commitShaderConstants(program);
     assert(program == original);
-    std::cout << "Cockpit glass reflection, tint, glints and register restoration passed\n";
+    std::cout << "Clear cockpit glass, sun glints and register restoration passed\n";
 }
 
 GLuint compile(GLenum type, const std::string& source) {

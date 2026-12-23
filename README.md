@@ -79,7 +79,7 @@ In the cockpit, the speedometer and nitro gauge sit on the dashboard behind the 
 
 Set **Race HUD** to **Off** to hide the gauges, map and position in any camera view, even on the starting grid. The countdown, pause menu and results stay visible. The setting carries over to the next session. **FPS Counter** works independently.
 
-**Cockpit Glass** shows the car's windows with light reflections, tint and crash damage. Turn it off to hide the glass from the driver's seat. Other cameras and rival cars keep their usual windows.
+**Cockpit Glass** shows sun glints and crash damage on the windows. Intact glass leaves the view from the driver's seat clear and untinted. Turn it off to hide the glass. Other cameras and rival cars keep their usual windows.
 
 | Headset | Default resolution per eye | Refresh rate | FPS counter | Race HUD | Cockpit Glass |
 |---|---:|---:|---|---|---|

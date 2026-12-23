@@ -5,13 +5,12 @@
 #include <string_view>
 
 namespace quest {
-// Adapted from Saikava/flatout2-vr (Ivan Filatov, MIT). pro_car_window
-// projects with c0..3. Mirror only the reflection's world Y row about
-// eye height so the windscreen reflects the sky instead of black ground.
+// Adapted from Saikava/flatout2-vr (Ivan Filatov, MIT). Mirror the cube
+// lookup about eye height so the sun glint still comes from the sky.
 // Work on the render thread's register cache, without guest D3D queries.
 template<class Pipeline, class Program>
 inline void commitGlassConstants(Pipeline& pipeline, Program& program) {
-    constexpr float strength = .3f;
+    constexpr float glintStrength = .09f;
     std::array<float, 4> worldY, specular;
     std::array<float, 8> tintAndFresnel;
     pipeline.getVSConstantF(5, worldY.data(), 1);
@@ -22,12 +21,13 @@ inline void commitGlassConstants(Pipeline& pipeline, Program& program) {
     auto glass = tintAndFresnel;
     for (int i = 0; i < 3; ++i) {
         up[i] = -up[i];
-        glint[i] *= strength * strength;
+        glint[i] *= glintStrength;
     }
     up[3] = 2 * eyeY - worldY[3];
-    glass[3] = 1.f - (1.f - glass[3]) * strength;
-    glass[4] *= strength;
-    glass[5] *= strength;
+    // pro_car_window blends with ONE, SRCALPHA. Full transmission (c32.w)
+    // and zero Fresnel (c33.xy) leave only the cube alpha glint to add.
+    glass[3] = 1.f;
+    glass[4] = glass[5] = 0.f;
     pipeline.setVSConstantF(5, up.data(), 1);
     pipeline.setVSConstantF(22, glint.data(), 1);
     pipeline.setVSConstantF(32, glass.data(), 2);
