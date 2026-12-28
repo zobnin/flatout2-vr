@@ -1,6 +1,7 @@
 #include <set>
 #include <condition_variable>
 #include "guest_runtime.h"
+#include "fo2_online.h"
 #include "android_resolution.h"
 #include "guest_memory.h"
 #include "guest_heap.h"
@@ -1567,15 +1568,15 @@ static void fo2SelectOpenSpyCatalog() {
     g_eax = 34; // A valid palette index for the unused return value.
 }
 
-// FO2_ONLINE=0 (fo2.env): the multiplayer menu keeps LAN only, its online entry is taken out.
+// Keep LAN available when the launcher or FO2_ONLINE disables internet play.
 static bool fo2OnlineEnabled() {
     static const bool on = [] { const char* e = std::getenv("FO2_ONLINE"); return !e || e[0] != '0'; }();
-    return on;
+    return on && !onlineServer.empty();
 }
 
 static std::string fo2MultiplayerMenuScript() {
     if (!fo2OnlineEnabled()) {
-        std::printf("[FO2] online play off (FO2_ONLINE=0)\n");
+        NFS_RUNTIME_LOG(ANDROID_LOG_INFO,"FO2VR","Multiplayer: LAN only");
         return R"lua(
 if PC and menu_multiplayer then
   local create = menu_multiplayer.create
@@ -2403,7 +2404,7 @@ void setGuestRightButton(bool down){
     enqueueGuestRightButton(down);
 }
 void typeGuestText(const std::vector<uint32_t>& characters){enqueueGuestText(characters);}
-void setGuestOnlineServer(const std::string& host){std::lock_guard<MachineMutex> lock(machine);if(!memory&&!host.empty())onlineServer=host;}
+void setGuestOnlineServer(const std::string& host){std::lock_guard<MachineMutex> lock(machine);if(!memory)onlineServer=host;}
 void setGuestWidescreen(bool enabled){std::lock_guard<MachineMutex> lock(machine);if(!memory)guestWidescreen=enabled;}
 void setGuestLanguage(const char* language){
     std::lock_guard<MachineMutex> lock(machine);if(memory)return;

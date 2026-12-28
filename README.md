@@ -49,6 +49,14 @@ To switch editions or reinstall, close the game and copy the new folder, ZIP or 
 
 The installer verifies the new files before replacing the old ones. Cancelling a copy leaves the previous installation intact. Your Quest career and display settings stay in place. PC saves are skipped.
 
+## Multiplayer
+
+Online play uses [RenwSpy](https://github.com/dead-game-entrepreneurs/renwspy), a community service. Open **Multiplayer → Online (PC)** on both headsets. One player selects **Create Game** and chooses a track. The other selects **Find Games**. Other players can see your profile name.
+
+**Online (Zoom Platform)** has a separate list of rooms. Both Quest editions can use either list. PC players also need to use RenwSpy and the same list to find your room. **LAN** remains available on the same local network without RenwSpy.
+
+Online play is experimental. A Quest 3 and a PC on the same local network each hosted a room through **Online (PC)**. Both players finished a race and returned to the lobby. Play across separate networks is still untested. See [multiplayer settings](quest/README.md#multiplayer) to change servers or disable online play.
+
 ## Touch controls
 
 Use the **left stick** to navigate menus, **A** to confirm and **B** to go back. **X** activates the extra action shown on screen, such as viewing high scores or opening the profile deletion dialog. Menu prompts switch to keyboard icons when you use a paired keyboard.

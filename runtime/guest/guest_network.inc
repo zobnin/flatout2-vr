@@ -1,10 +1,7 @@
-// Winsock 2 (ws2_32.dll, imported by ordinal) on Android BSD sockets, for EA
-// Nation online play. Host sockets are always non-blocking; a guest blocking
+// Winsock 2 (ws2_32.dll) on Android BSD sockets for LAN and GameSpy.
+// Host sockets are always non-blocking; a guest blocking
 // call waits in short poll slices with the machine released so other guest
 // threads keep running and cancellation stays immediate.
-//
-// gethostbyname also carries the community-server redirect (what the PC
-// "eanationhub.asi" mod does): any *.ea.com name resolves onlineServer instead.
 #include "socket_poll.h"
 #include <arpa/inet.h>
 #include <ifaddrs.h>
@@ -16,7 +13,7 @@
 #include <sys/ioctl.h>
 #include <sys/socket.h>
 
-std::string onlineServer="eahub.eu";
+std::string onlineServer=fo2online::defaultServer;
 namespace net {
 constexpr uint32_t socketError=0xffffffffu,invalidSocket=0xffffffffu;
 constexpr uint32_t wsaEinval=10022,wsaEwouldblock=10035,wsaEnotsock=10038,wsaEfault=10014,wsaEmsgsize=10040,
@@ -163,9 +160,6 @@ std::vector<in_addr> interfaceAddresses(bool includeLoopback){
     if(found.empty()){in_addr loopback{};loopback.s_addr=htonl(INADDR_LOOPBACK);found.push_back(loopback);}
     return found;
 }
-bool endsWith(const std::string& value,const std::string& suffix){
-    return value.size()>=suffix.size()&&value.compare(value.size()-suffix.size(),suffix.size(),suffix)==0;
-}
 }  // namespace net
 
 // WSAStartup(version, WSADATA*): returns the error directly.
@@ -179,7 +173,7 @@ void wsaStartup(){
     std::strcpy(static_cast<char*>(ptr(data+261,8)),"Running");
     uint16_t maxSockets=1024,maxDatagram=65467;std::memcpy(ptr(data+390,2),&maxSockets,2);std::memcpy(ptr(data+392,2),&maxDatagram,2);
     ++net::startups;
-    NFS_RUNTIME_LOG(ANDROID_LOG_INFO,"NFSU2","Winsock: WSAStartup %04x; EA Nation hosts resolve via %s",requested,onlineServer.c_str());
+    NFS_RUNTIME_LOG(ANDROID_LOG_INFO,"NFSU2","Winsock: WSAStartup %04x",requested);
     ret(0,2);
 }
 void wsaCleanup(){
@@ -495,8 +489,8 @@ void hostByName(){
     std::vector<in_addr> addresses;
     if(net::localName(name))addresses=net::interfaceAddresses(name=="localhost");
     else{
-        std::string lookup=name;
-        if(name=="ea.com"||net::endsWith(name,".ea.com"))lookup=onlineServer;
+        const std::string lookup=fo2online::lookup(name,onlineServer);
+        if(lookup.empty()){lastError=net::wsaHostNotFound;ret(0,1);return;}
         addrinfo hints{};hints.ai_family=AF_INET;hints.ai_socktype=SOCK_STREAM;
         addrinfo* result=nullptr;
         int status=net::released([&]{return ::getaddrinfo(lookup.c_str(),nullptr,&hints,&result);});

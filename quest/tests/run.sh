@@ -2,6 +2,8 @@
 set -euo pipefail
 cd "$(dirname "$0")/../.."
 flags=(-std=c++17 -Wall -Wextra -Iquest/native -Iwork/openxr/prefab/modules/headers/include)
+c++ "${flags[@]}" quest/tests/online.cpp -o work/test-online
+work/test-online
 c++ "${flags[@]}" quest/tests/touch.cpp -o work/test-touch
 work/test-touch
 c++ "${flags[@]}" quest/tests/haptics.cpp -o work/test-haptics

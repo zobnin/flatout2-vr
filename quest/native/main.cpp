@@ -2,6 +2,7 @@
 #include "bridge.h"
 #include "touch.h"
 #include "guest_boot_worker.h"
+#include "fo2_online.h"
 #include "d3d9_bridge.h"
 #include "vkbd.h"
 #include <android/log.h>
@@ -237,6 +238,12 @@ void startGame(android_app* app) {
     // Present is paced by the headset's xrWaitFrame. A separate CPU timer
     // drifts relative to the predicted display times and causes repeats.
     setGuestFrameLimit(0);
+    std::ifstream config(base / "online-server.cfg");
+    if (config) {
+        const auto server = fo2online::readServer(config);
+        if (!server) __android_log_print(ANDROID_LOG_WARN, "FO2VR", "Invalid online-server.cfg, using LAN only");
+        setGuestOnlineServer(server.value_or(""));
+    }
     setGuestLanguage("English");
     setGuestWidescreen(false);
     app->onInputEvent = onInput;

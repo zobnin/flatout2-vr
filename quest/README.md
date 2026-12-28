@@ -50,6 +50,24 @@ For the [startup updater](../README.md#updates-and-saves), publish a stable GitH
 
 Run `(cd quest && ./gradlew :app:testDebugUnitTest)` for offline tests of release selection, cancellation and download integrity. To test the system prompt, launch an older release build signed with the same key on Quest. Use `adb -s DEVICE_SERIAL logcat -s FO2Update` for diagnostics.
 
+## Multiplayer
+
+The Winsock bridge redirects the game's `gamespy.com` and `openspy.net` lookups to [RenwSpy](https://github.com/dead-game-entrepreneurs/renwspy). This leaves the original EXE, the headset's DNS settings and LAN discovery unchanged.
+
+To override the default, put a single line in `Android/data/io.github.flatout2.quest/files/online-server.cfg` and restart the game. Delete the file to return to RenwSpy.
+
+| File contents | Effect |
+|---|---|
+| A domain such as `games.example.org` | Replace the original domain and keep the service subdomains. The server must implement the GameSpy services used by FlatOut 2. |
+| An IPv4 address | Send all GameSpy lookups to one host. Use this for a server that runs all services on one address. |
+| `off` | Hide both online entries. LAN and Party Mode remain available. |
+
+An empty or malformed file also disables online play. Use a domain without a URL scheme, port or path. Look for `Invalid online-server.cfg` in `FO2VR` if the online entries disappear.
+
+**Online (PC)** uses `flatout2pc` and **Online (Zoom Platform)** uses `flatout2zp`. RenwSpy uses `natneg1.renwspy.com` and `natneg2.renwspy.com` for both IDs. The game checks both names before it can list rooms. The per-game `natneg2` hostname does not resolve on RenwSpy.
+
+Run `bash quest/tests/run.sh` for offline routing and configuration tests. For diagnostics, filter `adb logcat -s NFSU2 FO2VR` for `OpenSpy catalog`, `gethostbyname` and `Winsock: connect`. Expect the availability check on UDP 27900 and the room list on TCP 28910. To verify a race, have two players on separate networks join the same room, finish an event and return to the lobby.
+
 ## Touch button prompts
 
 The Quest bridge recognizes the original `pc_buttons` texture by its DXT3 data. It draws the Touch icons in the same sprite rectangles for menu hints, dialogs and inline prompts. A paired keyboard restores the original pixels from the compressed copy. Modded textures with different data are left alone. The game files and translated captions stay unchanged.
