@@ -19,6 +19,9 @@
 #include "touch.h"
 #include "touch_prompts.h"
 #include "options_menu.h"
+#ifdef FO2_RACE_TEST
+#include "race_test.h"
+#endif
 #include <limits>
 #endif
 #if defined(__ANDROID__) || defined(NFS_D3D9_BACKEND)
@@ -1641,6 +1644,12 @@ static void fo2MenuScriptRead() {
             scriptBuffer = buffer;
             scriptFile = file;
             remaining = quest::startScreen;
+#ifdef FO2_RACE_TEST
+            if (quest::race::request) {
+                static const auto menu = quest::race::request->menu();
+                remaining = menu;
+            }
+#endif
             return;
         }
         if (chunk.find("--// OptionsMenu.bed") != std::string_view::npos) {
@@ -1741,6 +1750,9 @@ static void questLuaChoices() {
 
 namespace {
 #include "quest_cockpit.inc"
+#ifdef FO2_RACE_TEST
+#include "quest_race_test.inc"
+#endif
 uint32_t allocateMotionMatrices(unsigned count) {
     std::lock_guard<MachineMutex> lock(machine);
     return allocate(count * sizeof(quest::Matrix));
@@ -1919,6 +1931,12 @@ quest::stadium::Material stadiumMaterial(uint32_t material) {
 
 extern "C" void recomp_hook(uint32_t va){
 #ifdef FO2_QUEST
+#ifdef FO2_RACE_TEST
+    if (va == 0x0045DD02) {
+        if (quest::race::request) raceTest.createPlayer();
+        return;
+    }
+#endif
     if (va == 0x005AD64E || va == 0x005AD654) {
         if (cockpit.wheelBatch && g_esi == cockpit.wheelBatch)
             quest::queueSteeringWheel(va == 0x005AD64E);
@@ -2231,6 +2249,9 @@ extern "C" void recomp_hook(uint32_t va){
             }
         }else {
             const bool inside = std::exchange(cockpit.selected, false);
+#ifdef FO2_RACE_TEST
+            if (quest::race::request) raceTest.onGrid();
+#endif
             if (read32(g_esp + 0x24) != 1 || !fo2InRace()) {
                 cockpit.reset();
                 motion.reset();
@@ -2241,6 +2262,9 @@ extern "C" void recomp_hook(uint32_t va){
             view=quest::predictedScene();
             view.sample.physicsTicks=physicsSteps.load(std::memory_order_relaxed);
             const auto* eye = cockpit.position(camera, inside);
+#ifdef FO2_RACE_TEST
+            if (quest::race::request) raceTest.sample(view.sample, cockpit.inCockpit);
+#endif
             if(camera && edit.begin(ptr(camera,0x108),view,eye)){
                 // Both transforms are car-relative and stay invariant
                 // when moving the cockpit and the seat together.

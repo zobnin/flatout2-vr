@@ -16,6 +16,7 @@
 
 #include "d3d9_gles.h"
 #ifdef FO2_QUEST
+#include "alpha_test.h"
 #include "vertex.h"
 #endif
 #include "../../third_party/mojoshader/mojoshader.h"
@@ -296,8 +297,11 @@ inline bool ensureShaderCompiled(GLuint sh) {
 }
 
 // Alpha test, evaluated in 8-bit space like D3D9 (ALPHAREF is 0..255).
-// u_alphaTest.x = D3DCMPFUNC (0 = test disabled), u_alphaTest.y = reference.
 inline const char* alphaTestGLSL() {
+#ifdef FO2_QUEST
+    if (quest::useAlphaRange()) return quest::alphaTest;
+#endif
+    // u_alphaTest.x = D3DCMPFUNC (0 = test disabled), u_alphaTest.y = reference.
     return
         "\tif (u_alphaTest.x > 0.5) {\n"
         "\t\tfloat at_a = floor(clamp(gl_FragColor.a, 0.0, 1.0) * 255.0 + 0.5);\n"

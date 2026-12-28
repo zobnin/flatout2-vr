@@ -25,6 +25,11 @@ struct SceneSample {
     float angleDegrees{};
     XrVector3f renderPosition{};
     float motionLagMs{};
+#ifdef FO2_RACE_TEST
+    XrVector3f car{};
+    unsigned racePhase{}, drivers{};
+    bool cockpit{};
+#endif
 };
 
 inline Matrix rotationMatrix(float x, float y, float z, float w) {
@@ -46,6 +51,12 @@ struct Camera {
     XrTime displayTime{};
     SceneSample scene{};
     unsigned skyDraws{}; // Per image, retained when the scene switches back to the track.
+#ifdef FO2_RACE_TEST
+    struct Work {
+        unsigned draws{}, twoPass{};
+        double shadersMs{}, texturesMs{}, fileMs{}, syncMs{};
+    } work;
+#endif
 };
 
 // Inverse of the tracked eye pose followed by its asymmetric OpenXR projection.

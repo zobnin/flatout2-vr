@@ -1,6 +1,9 @@
 #pragma once
 #include "handoff.h"
-#include <android/log.h>
+#ifdef FO2_RACE_TEST
+#include "race_test.h"
+#endif
+#include "runtime_log.h"
 #include <algorithm>
 #include <cstdio>
 #include <string>
@@ -28,6 +31,9 @@ class FrameTrace {
         XrVector3f head;
         XrQuaternionf orientation;
         unsigned shownTexture, renderTexture, skyDraws;
+#ifdef FO2_RACE_TEST
+        Camera::Work work{};
+#endif
     };
     std::string path;
     std::vector<Row> rows;
@@ -85,13 +91,16 @@ public:
         rows[count++ % rows.size()] = {displayTime, camera.displayTime, frame, hz, camera.size, fresh,
             recovered, early, fresh ? timing : FrameHandoff::Timing{}, pickupMs, interval, camera.scene,
             camera.headOffset, camera.pose[0].orientation, shownTexture, renderTexture, camera.skyDraws};
+#ifdef FO2_RACE_TEST
+        if (fresh) rows[(count - 1) % rows.size()].work = camera.work;
+#endif
 #endif
     }
 
     void report() {
         const auto& w = window;
         const double n = std::max(1u, w.fresh);
-        __android_log_print(ANDROID_LOG_INFO, "FO2VR",
+        NFS_RUNTIME_LOG(ANDROID_LOG_INFO, "FO2VR",
             "Timing stereo prepMs=%.2f maxPrepMs=%.2f glWaitMs=%.2f readyMs=%.2f maxPickupMs=%.2f "
             "intervalMs=%.2f..%.2f early=%u recovered=%u maxPoseLateMs=%.2f maxCullDeg=%.2f over6deg=%u untracked=%u noSky=%u",
             w.prepare/n, w.slowest, w.renderWait/std::max(1u,w.intervals), w.ready/n, w.pickup,
@@ -102,18 +111,22 @@ public:
 
     // Serialize only once the session has stopped. Keep the latest three
     // minutes at 120 Hz, including the switches between display modes.
-    void save() {
+    bool save() {
 #ifndef NDEBUG
-        if (!count) return;
+        if (!count) return false;
         FILE* out = std::fopen(path.c_str(), "w");
         if (!out) {
-            __android_log_print(ANDROID_LOG_WARN, "FO2VR", "Could not open vr-frames.csv");
-            return;
+            NFS_RUNTIME_LOG(ANDROID_LOG_WARN, "FO2VR", "Could not open vr-frames.csv");
+            return false;
         }
         std::fprintf(out, "display_ns,frame,hz,width,height,new,recovered,early,prepare_ms,gl_wait_ms,"
             "ready_ms,pickup_ms,interval_ms,pose_late_ms,cull_to_pose_ms,cull_deg,physics_ticks,game_x,game_y,game_z,"
             "head_x,head_y,head_z,left_qx,left_qy,left_qz,left_qw,"
-            "shown_texture,render_texture,sky_draws,render_x,render_y,render_z,motion_lag_ms\n");
+            "shown_texture,render_texture,sky_draws,render_x,render_y,render_z,motion_lag_ms");
+#ifdef FO2_RACE_TEST
+        std::fprintf(out, ",run,track,drivers,cockpit,car_x,car_y,car_z,draws,two_pass,shaders_ms,textures_ms,file_ms,sync_ms,alpha_range");
+#endif
+        std::fputc('\n', out);
         const auto n = std::min(count, rows.size());
         for (size_t i = count - n; i < count; ++i) {
             const auto& r = rows[i % rows.size()];
@@ -122,7 +135,7 @@ public:
             auto q = r.orientation;
             std::fprintf(out, "%lld,%u,%.2f,%d,%d,%d,%d,%d,%.3f,%.3f,%.3f,%.3f,%.3f,%.3f,%.3f,%.3f,"
                 "%u,%.4f,%.4f,%.4f,%.5f,%.5f,%.5f,%.6f,%.6f,%.6f,%.6f,"
-                "%u,%u,%u,%.4f,%.4f,%.4f,%.3f\n",
+                "%u,%u,%u,%.4f,%.4f,%.4f,%.3f",
                 static_cast<long long>(r.displayTime), r.frame, r.hz, r.size.w, r.size.h, r.fresh,
                 r.recovered, r.early, r.timing.prepareMs, r.timing.renderWaitMs, r.timing.readyMs,
                 r.pickupMs, r.intervalMs, (r.displayTime-r.poseTime)*1e-6,
@@ -130,14 +143,25 @@ public:
                 p.x, p.y, p.z, h.x, h.y, h.z, q.x, q.y, q.z, q.w,
                 r.shownTexture, r.renderTexture, r.skyDraws,
                 s.renderPosition.x, s.renderPosition.y, s.renderPosition.z, s.motionLagMs);
+#ifdef FO2_RACE_TEST
+            const auto& w = r.work;
+            std::fprintf(out, ",%s,%u,%u,%d,%.4f,%.4f,%.4f,%u,%u,%.3f,%.3f,%.3f,%.3f,%d",
+                race::request ? race::request->id.c_str() : "", race::request ? race::request->track : 0,
+                s.drivers, s.cockpit, s.car.x, s.car.y, s.car.z, w.draws, w.twoPass,
+                w.shadersMs, w.texturesMs, w.fileMs, w.syncMs, race::useAlphaRange());
+#endif
+            std::fputc('\n', out);
         }
         const bool failed = std::ferror(out);
         if (std::fclose(out) || failed) {
-            __android_log_print(ANDROID_LOG_WARN, "FO2VR", "Could not save vr-frames.csv");
-            return;
+            NFS_RUNTIME_LOG(ANDROID_LOG_WARN, "FO2VR", "Could not save vr-frames.csv");
+            return false;
         }
-        __android_log_print(ANDROID_LOG_INFO, "FO2VR", "Saved %zu stereo samples to vr-frames.csv", n);
+        NFS_RUNTIME_LOG(ANDROID_LOG_INFO, "FO2VR", "Saved %zu stereo samples to vr-frames.csv", n);
         count = 0;
+        return true;
+#else
+        return false;
 #endif
     }
 };

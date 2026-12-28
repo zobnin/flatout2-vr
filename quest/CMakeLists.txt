@@ -45,6 +45,11 @@ target_compile_options(guest PRIVATE -include ${rt}/guest/arm64_guest.h -fexcept
     -fwrapv -fno-math-errno -w -g0 -O1)
 add_library(flatout2 SHARED native/main.cpp native/xr.cpp ${glue}/android_native_app_glue.c)
 target_compile_definitions(flatout2 PRIVATE FO2_QUEST)
+if(FO2_RACE_TEST)
+    target_compile_definitions(port PRIVATE FO2_RACE_TEST)
+    target_compile_definitions(flatout2 PRIVATE FO2_RACE_TEST)
+    target_compile_options(flatout2 PRIVATE -UNDEBUG) # FrameTrace CSV
+endif()
 target_include_directories(flatout2 PRIVATE native ${rt}/guest ${rt}/d3d9_gles
     ${glue} ${loader}/headers/include)
 target_link_libraries(flatout2 PRIVATE port guest openxr_loader android aaudio log GLESv3 EGL)

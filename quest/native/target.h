@@ -46,6 +46,9 @@ class RenderTargets {
 public:
     GLuint texture{}, eye[2]{};
     unsigned singlePass{}, dualPass{};
+#ifdef FO2_RACE_TEST
+    unsigned previousTwoPass{};
+#endif
 
     bool multiview() const { return stereo && both; }
     GLuint framebuffer() const { return multiview() ? both : eye[0]; }

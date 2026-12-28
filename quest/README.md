@@ -203,6 +203,46 @@ In `Timing stereo`, `noSky` counts fresh tracked frames with no sky draw calls. 
 adb -s DEVICE_SERIAL pull /sdcard/Android/data/io.github.flatout2.quest/files/vr-frames.csv
 ```
 
+### Automated races on Quest
+
+The `raceTest` build installs **FlatOut 2 VR Race Test** as `io.github.flatout2.quest.racetest` with its own game files, saves, display settings and shader cache. Allow about 3 GB extra for the GOG files. The regular APK ignores test requests. Prepare the build inputs above and regenerate the translated code for the new hook before the first build.
+
+```sh
+work/venv/bin/python quest/tools/lift.py
+(cd quest && ./gradlew :app:assembleRaceTest)
+quest/tools/install.sh --race-test DEVICE_SERIAL work/gamedata
+python3 quest/tools/race.py --serial DEVICE_SERIAL --off-head --output work/races/before
+```
+
+Leave the headset on a stable surface. During automation the view stays straight ahead in the cockpit regardless of headset orientation. OpenXR still supplies both eye projections and the IPD. `--off-head` temporarily simulates a worn headset on supported Quest firmware. The runner restores the proximity sensor on exit if it enabled the override. If the host disconnects during automation, send `adb -s DEVICE_SERIAL shell am broadcast -a com.oculus.vrpowermanager.prox_far` followed by `adb -s DEVICE_SERIAL shell am broadcast -a com.oculus.vrpowermanager.automation_disable` and check `adb -s DEVICE_SERIAL shell dumpsys vrpowermanager` for `Virtual proximity state: DISABLED`.
+
+The default suite runs Midwest Ranch 1, Timberlands 1 and City Central 1 for 105 seconds each. Use `--tracks 28 1 10 --repeat 2 --seconds 105` for two passes. The duration range is 10–175 seconds so a complete drive fits in the trace buffer even at 120 Hz. The regular circuit IDs come from `Levels.bed`.
+
+| IDs | Courses |
+|---|---|
+| 1–3, 4–6 | Timberlands, Pinegrove |
+| 10–12, 13–15, 16–18 | City Central, Downtown, Water Canal |
+| 22, 23, 24 | Desert Oil Field, Desert Scrap Yard, Desert Town |
+| 28–30, 31–33 | Midwest Ranch, Farmlands |
+| 40–42, 43–45 | Riverbay Circuit, Motor Raceway |
+
+Each process consumes one `race-test.request`. The game starts a four-lap single race with car 12, skin 1 and seven opponents. The local driver uses the game's rival AI with profile 1. Recording starts at the first fresh stereo frame after the countdown and ends on a fresh frame. The app saves the CSV and exits. The runner checks the run ID, track, duration, display mode, field size, starting camera and movement. Loss of focus during measurement invalidates the run. Traffic, collisions, starting positions, shader cache contents and thermal conditions can vary. Compare repeated passes at the same resolution and refresh rate, using the same parts of the course.
+
+The output directory contains a suite `summary.json`. Each race has its request, `run.json`, `logcat.txt`, `vr-frames.csv`, `windows.csv` and its own `summary.json`. The summary ranks the ten one-second windows with the most missed refreshes. A miss is a repeated image or a refresh skipped between consecutive predicted display times. Frame time percentiles use intervals between fresh images. Each window includes the frame and car position at the longest interval and peak values for render preparation, draw count, two-pass draws, shader program setup, texture creation and upload, game file access and synchronization. These timings can overlap. They measure work on CPU threads. Where available, VrApi samples from the same process give approximate GPU load, clocks and app time for the surrounding second.
+
+Open `route.svg` in a browser to locate stalls on the driven path. Hover over an orange marker for the time, frame number, interval, missed refreshes and car position. Each marker identifies the first new image after the delay.
+
+Use a new output directory for each comparison. Add `--max-miss-pct 1` to return a failure if any run exceeds 1% missed refreshes.
+
+The regular Quest APK and the race runner precompute D3D9 alpha comparison thresholds when render state changes. This is the default `--alpha-range` mode. To benchmark the original shader, repeat the same route with `--no-alpha-range` in Race Test. Check the `alpha_range` field in the trace (1 for precomputed thresholds, 0 for the original shader). Warm up both shader variants first. Check `layers`, GPU clocks and route positions before comparing. A Guardian prompt or a system panel can add compositor work. If Guardian requires attention, check the play area on the headset before retrying.
+
+Offline analysis also accepts regular debug traces and excludes gaps in the game frame sequence, such as time spent in menus.
+
+```sh
+python3 quest/tools/race.py --analyze work/races/before --output work/races/review
+python3 quest/tools/race.py --analyze vr-frames.csv
+```
+
 ### Running the native checks
 
 Run `quest/tests/run.sh` after preparation with a C++17 compiler, Mesa, EGL and GLES development headers installed. The Touch test checks the default look-back binding and the repair of older control maps. On load, the port moves the left grip from unused action 2 to Reverse Camera (action 4) only if both entries still match the old defaults. Custom bindings stay in place.

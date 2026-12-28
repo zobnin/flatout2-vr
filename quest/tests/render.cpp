@@ -6,6 +6,7 @@
 #include "cockpit.h"
 #include "dashboard.h"
 #include "anisotropy.h"
+#include "alpha_test.h"
 #include "handoff.h"
 #include "fps.h"
 #include <EGL/egl.h>
@@ -211,6 +212,36 @@ static GLuint linkProgram(const std::string& vs, const std::string& fs) {
     glGetProgramiv(program, GL_LINK_STATUS, &linked);
     assert(linked);
     return program;
+}
+
+static void testAlphaRange(const std::string& vs) {
+    static_assert(useAlphaRange(), "The regular Quest build must use precomputed thresholds");
+    // One pixel per (alpha, reference) pair for every D3DCMPFUNC.
+    std::string fs = "#version 100\nprecision mediump float; uniform vec4 u_alphaTest;\n"
+                     "void main(){ gl_FragColor=vec4(1.,1.,1.,floor(gl_FragCoord.x)/255.);";
+    const auto program = linkProgram(vs, fs + alphaTest + "}");
+    glUseProgram(program);
+    const auto loc = glGetUniformLocation(program, "u_alphaTest");
+    const float triangle[] = {-1,-1, 3,-1, -1,3};
+    glVertexAttribPointer(0, 2, GL_FLOAT, GL_FALSE, 0, triangle);
+    std::vector<uint8_t> pixels(256 * 256 * 4);
+    for (unsigned func = 0; func <= 8; ++func) {
+        glClear(GL_COLOR_BUFFER_BIT);
+        for (int ref = 0; ref < 256; ++ref) {
+            const auto range = alphaRange(func, ref);
+            glUniform4f(loc, range[0], range[1], range[2], 0.f);
+            glViewport(0, ref, 256, 1);
+            glDrawArrays(GL_TRIANGLES, 0, 3);
+        }
+        glReadPixels(0, 0, 256, 256, GL_RGBA, GL_UNSIGNED_BYTE, pixels.data());
+        assert(glGetError() == GL_NO_ERROR);
+        for (int r = 0; r < 256; ++r) for (int a = 0; a < 256; ++a) {
+            const bool pass[] = {true, false, a < r, a == r, a <= r, a > r, a != r, a >= r, true};
+            assert((pixels[4 * (256*r+a)] != 0) == pass[func]);
+        }
+    }
+    glDeleteProgram(program);
+    std::cout << "GLES alpha comparisons for every 8-bit value and reference passed\n";
 }
 
 static void testCarClip(std::string vs, std::string fs) {
@@ -439,6 +470,7 @@ int main() {
     std::string fs = "#version 100\nprecision mediump float; uniform vec4 colour;"
                      "void main(){gl_FragColor=colour;}";
     glEnableVertexAttribArray(0);
+    testAlphaRange(vs);
     testCarClip(vs, fs);
     testDashboard(vs, fs);
     addEyeTransform(vs);

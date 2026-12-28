@@ -16,6 +16,7 @@
 #include <openxr/openxr_platform.h>
 #include <algorithm>
 #include <cstring>
+#include <fstream>
 #include <mutex>
 #include <sys/system_properties.h>
 #include <unistd.h>
@@ -179,6 +180,26 @@ struct Runtime {
     static constexpr int counterWidth = 144, counterHeight = 40;
     FrameRate rate;
     FrameTrace trace;
+#ifdef FO2_RACE_TEST
+    race::Capture captureRace;
+    race::Capture::Step step = race::Capture::Wait;
+#endif
+
+    bool shouldTrace(XrTime time, bool fresh) {
+        if (!shown.stereo) return false;
+#ifdef FO2_RACE_TEST
+        if (!race::request) return true;
+        const auto& run = *race::request;
+        step = captureRace.sample(time, fresh, shown.scene.racePhase, run.seconds);
+        if (step == race::Capture::Begin)
+            LOG("RaceTest START id=%s track=%u drivers=%u display_ns=%lld", run.id.c_str(),
+                run.track, shown.scene.drivers, static_cast<long long>(time));
+        return step != race::Capture::Wait && step != race::Capture::Abort;
+#else
+        return true;
+#endif
+    }
+
     std::optional<int> counterValue;
     unsigned lastTimeouts{};
     XrActionSet actions{};
@@ -475,6 +496,9 @@ struct Runtime {
     }
 
     void pollInput() {
+#ifdef FO2_RACE_TEST
+        if (race::request) return;
+#endif
         if (state != XR_SESSION_STATE_FOCUSED) return;
         XrActiveActionSet active{actions, XR_NULL_PATH};
         XrActionsSyncInfo sync{XR_TYPE_ACTIONS_SYNC_INFO};
@@ -576,10 +600,20 @@ struct Runtime {
         }
     }
 
+    XrSpace sceneSpace() const {
+#ifdef FO2_RACE_TEST
+        // A headset on a desk may be looking at the roof or behind the
+        // driver. In unattended races use the headset-relative eye poses,
+        // preserving the real IPD, FOV and projection for each eye.
+        if (race::request) return view;
+#endif
+        return local;
+    }
+
     void locate(XrTime time) {
         XrViewLocateInfo info{XR_TYPE_VIEW_LOCATE_INFO};
         info.viewConfigurationType = stereo;
-        info.space = local;
+        info.space = sceneSpace();
         info.displayTime = time;
         XrViewState vs{XR_TYPE_VIEW_STATE};
         XrView views[2]{{XR_TYPE_VIEW}, {XR_TYPE_VIEW}};
@@ -801,7 +835,7 @@ struct Runtime {
             }
             const auto [width, height] = activeSize;
             if (shown.stereo) {
-                world.space = local;
+                world.space = sceneSpace();
                 world.views = eyes;
                 world.viewCount = 2;
                 for (int i = 0; i < 2; ++i) {
@@ -811,7 +845,7 @@ struct Runtime {
                 }
                 layers[0] = reinterpret_cast<XrCompositionLayerBaseHeader*>(&world);
             } else {
-                screen.space = local;
+                screen.space = sceneSpace();
                 screen.eyeVisibility = XR_EYE_VISIBILITY_BOTH;
                 screen.subImage = {scene.front.handle, {{0, 0}, {width, height}}, 0};
                 screen.pose = identity;
@@ -827,7 +861,7 @@ struct Runtime {
                     counterValue.reset();
                 }
                 if (settings.showFps && !counterValue) updateCounter(-1);
-                if (shown.stereo)
+                if (shouldTrace(fs.predictedDisplayTime, fresh))
                     trace.record(fs.predictedDisplayTime, frames, settings.actual, fresh, recovered,
                                  early, shown, shownTiming, pickupMs, scene.front.released, scene.writing());
                 if (auto sample = rate.tick(fs.predictedDisplayTime, shown.stereo, fresh)) {
@@ -873,6 +907,17 @@ struct Runtime {
 } // namespace
 
 void run(android_app* app) {
+#ifdef FO2_RACE_TEST
+    if (!app->activity->externalDataPath) throw std::runtime_error("App storage unavailable");
+    const auto path = std::string(app->activity->externalDataPath) + "/race-test.request";
+    if (std::ifstream in{path}) {
+        race::request = race::Request::read(in);
+        if (unlink(path.c_str()) || !race::request)
+            throw std::runtime_error("Invalid or unconsumed race-test.request");
+        LOG("RaceTest REQUEST id=%s track=%u seconds=%u", race::request->id.c_str(),
+            race::request->track, race::request->seconds);
+    }
+#endif
     Runtime runtime;
     runtime.init(app);
     startGame(app);
@@ -888,6 +933,23 @@ void run(android_app* app) {
         setGuestPaused(!app->window || app->activityState != APP_CMD_RESUME ||
                        runtime.state == XR_SESSION_STATE_VISIBLE || !runtime.running);
         if (runtime.running) runtime.frame();
+#ifdef FO2_RACE_TEST
+        if (race::request) {
+            // Do not mix headset sleep, menus or a failed guest run into
+            // a successful measurement. Save only after the last xrEndFrame.
+            const bool interrupted = runtime.captureRace.first &&
+                (runtime.state != XR_SESSION_STATE_FOCUSED || !runtime.shown.stereo ||
+                 !app->window || app->activityState != APP_CMD_RESUME);
+            if (runtime.step == race::Capture::Abort || interrupted || !status().empty()) {
+                LOG("RaceTest ABORT id=%s", race::request->id.c_str());
+                break;
+            }
+            if (runtime.step == race::Capture::Complete) {
+                LOG("RaceTest %s id=%s", runtime.trace.save() ? "DONE" : "ABORT", race::request->id.c_str());
+                break;
+            }
+        }
+#endif
     }
 }
 } // namespace quest

@@ -22,5 +22,8 @@ c++ "${flags[@]}" quest/tests/motion.cpp -o work/test-motion
 work/test-motion
 c++ "${flags[@]}" quest/tests/cockpit.cpp -o work/test-cockpit
 work/test-cockpit
+c++ "${flags[@]}" -Iruntime/guest -DFO2_RACE_TEST quest/tests/race.cpp -o work/test-race
+work/test-race
+python3 -B quest/tests/test_race.py
 c++ "${flags[@]}" quest/tests/render.cpp -pthread -lEGL -lGLESv2 -o work/test-render
 EGL_PLATFORM=surfaceless LIBGL_ALWAYS_SOFTWARE=1 work/test-render

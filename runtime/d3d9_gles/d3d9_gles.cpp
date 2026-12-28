@@ -2101,6 +2101,12 @@ STDMETHODIMP IDirect3DDevice9GLES::Present(const RECT* pSourceRect, const RECT* 
         double ns[4]; uint32_t n[4]; double w[14];
         for (int i = 0; i < 4; ++i) { ns[i] = g_hitchNs[i].exchange(0) / 1e6; n[i] = g_hitchN[i].exchange(0); }
         for (int i = 0; i < 14; ++i) w[i] = g_waitFrameNs[i].exchange(0) / 1e6;
+#ifdef FO2_RACE_TEST
+        // Program setup (1) already includes lazy shader compilation (0).
+        m_camera.work = {frameDraws, m_views.dualPass - m_views.previousTwoPass,
+                         ns[1], ns[2] + ns[3], w[10], w[1]};
+        m_views.previousTwoPass = m_views.dualPass;
+#endif
         if (last.time_since_epoch().count()) {
             const double ms = std::chrono::duration<double, std::milli>(now - last).count();
             if (frame > 120 && ms > 50.0 && ms > 1.6 * ema && printed < 600) {
@@ -2362,6 +2368,9 @@ STDMETHODIMP IDirect3DDevice9GLES::Present(const RECT* pSourceRect, const RECT* 
         __android_log_print(ANDROID_LOG_INFO, "FO2VR", "Stereo draws multiview=%u two-pass=%u",
                             m_views.singlePass, m_views.dualPass);
         m_views.singlePass = m_views.dualPass = 0;
+#ifdef FO2_RACE_TEST
+        m_views.previousTwoPass = 0;
+#endif
     }
     m_views.finish(m_camera, true);
     beginQuestImage(racing);
@@ -4117,7 +4126,13 @@ bool IDirect3DDevice9GLES::prepareDraw(const void* upData, UINT upStride, INT ba
         const float f = (m_rs[D3DRS_ALPHATESTENABLE] && func != D3DCMP_ALWAYS) ? static_cast<float>(func) : 0.0f;
         const float ref = static_cast<float>(m_rs[D3DRS_ALPHAREF] & 0xFF);
         if (lp->alphaTestLoc != -1 && (lp->lastAlpha[0] != f || lp->lastAlpha[1] != ref)) {
-            glUniform4f(lp->alphaTestLoc, f, ref, 0.0f, 0.0f);
+#ifdef FO2_QUEST
+            if (quest::useAlphaRange()) {
+                const auto range = quest::alphaRange(static_cast<unsigned>(f), ref);
+                glUniform4f(lp->alphaTestLoc, range[0], range[1], range[2], 0.f);
+            } else
+#endif
+                glUniform4f(lp->alphaTestLoc, f, ref, 0.0f, 0.0f);
             lp->lastAlpha[0] = f;
             lp->lastAlpha[1] = ref;
         }
