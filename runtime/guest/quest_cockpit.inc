@@ -237,10 +237,10 @@ struct QuestCockpit {
         return Glass::Off;
     }
 
-    void show(uint32_t current, bool showGlass) {
+    void show(uint32_t current) {
         if (!inCockpit || current != car || driverFlags || wheelFlags || bones || !windows.empty() ||
             read32(car + ejected)) return;
-        if (showGlass) revealWindows();
+        revealWindows();
         const auto wheel = read32(car + wheelNode);
         wheelFlags = reveal(wheel);
         wheelBatch = steeringBatch(wheel);

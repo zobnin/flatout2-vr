@@ -12,15 +12,17 @@ static void testRaceHud() {
     DisplaySettings settings;
     NativeDisplayMenu menu;
     settings.load(dir, "Quest 3");
-    assert(settings.showHud && !settings.showFps && settings.showGlass);
+    assert(settings.showHud && !settings.showFps);
     const auto path = settings.path;
+    // The last file has the old sixth field set to Off. Ignore it.
     for (auto config : {"1920 1440 90", "1920 1440 90 0", "1920 1440 90 1 invalid",
-                        "1920 1440 90 1 2", "1920 1440 90 1"}) {
+                        "1920 1440 90 1 2", "1920 1440 90 1", "1920 1440 90 1 1 0"}) {
         std::ofstream(path) << config << '\n';
         settings.load(dir, "Quest 3");
-        assert(settings.showHud && settings.target == 90 && settings.showGlass);
+        assert(settings.showHud && settings.target == 90);
     }
     menu.sync(settings);
+    assert(menu.rowCount == 4 && menu.selection(4) == -1);
     assert(menu.row(menu.Hud).label == "Race HUD" && menu.row(menu.Hud).value == "On");
     assert(menu.showRaceHud() && menu.selection(menu.Counter) == 1);
 
@@ -40,6 +42,9 @@ static void testRaceHud() {
     auto off = menu.take();
     assert(off && !off->showHud && off->showFps && !menu.showRaceHud());
     assert(settings.save(*off));
+    std::string saved;
+    std::getline(std::ifstream(path), saved);
+    assert(saved == "1920 1440 90 1 0");
     settings.load(dir, "Quest 3");
     menu.sync(settings);
     assert(!menu.showRaceHud() && menu.row(menu.Hud).value == "Off");
@@ -62,25 +67,6 @@ static void testRaceHud() {
     menu.sync(settings);
     assert(menu.showRaceHud() && !settings.showFps);
 
-    // Upgrade a saved five-field configuration. A change to glass alone
-    // must survive restart without changing the HUD, FPS counter or rate.
-    std::ofstream(path) << "2064 2208 80 1 1\n";
-    settings.load(dir, "Quest 3");
-    menu.sync(settings);
-    assert(menu.showCockpitGlass() && menu.row(menu.Glass).label == "Cockpit Glass");
-    menu.adjust(menu.Glass, -1);
-    assert(menu.showCockpitGlass() && menu.row(menu.Glass).value == "Off");
-    menu.leave();
-    assert(!menu.showCockpitGlass() && menu.showRaceHud());
-    const auto clear = menu.take();
-    assert(clear && !clear->showGlass && settings.save(*clear));
-    settings.load(dir, "Quest 3");
-    menu.sync(settings);
-    assert(!menu.showCockpitGlass() && menu.selection(menu.Glass) == 0);
-    assert(settings.showHud && settings.showFps && settings.selected == quest3Size && settings.target == 80);
-    menu.reset();
-    menu.leave();
-    assert(menu.showCockpitGlass() && menu.take()->showGlass);
     std::filesystem::remove(path);
     std::filesystem::remove(dir);
 }
@@ -141,5 +127,5 @@ int main() {
     menu.leave();
     choice = menu.take();
     assert(choice && choice->hz == settings.target && choice->showFps);
-    std::cout << "Display defaults, pause sliders, HUD and cockpit glass persistence and reset passed\n";
+    std::cout << "Display defaults, pause sliders, HUD persistence and reset passed\n";
 }

@@ -91,12 +91,10 @@ In the cockpit, the speedometer and nitro gauge sit on the dashboard behind the 
 
 Set **Race HUD** to **Off** to hide the gauges, map and position in any camera view, even on the starting grid. The countdown, pause menu and results stay visible. The setting carries over to the next session. **FPS Counter** works independently.
 
-**Cockpit Glass** shows sun glints and crash damage on the windows. Intact glass leaves the view from the driver's seat clear and untinted. Turn it off to hide the glass. Other cameras and rival cars keep their usual windows.
-
-| Headset | Default resolution per eye | Refresh rate | FPS counter | Race HUD | Cockpit Glass |
-|---|---:|---:|---|---|---|
-| Quest 2 | 1832 × 1920 | 72 Hz | Off | On | On |
-| Quest 3 | 2064 × 2208 | 72 Hz | Off | On | On |
+| Headset | Default resolution per eye | Refresh rate | FPS counter | Race HUD |
+|---|---:|---:|---|---|
+| Quest 2 | 1832 × 1920 | 72 Hz | Off | On |
+| Quest 3 | 2064 × 2208 | 72 Hz | Off | On |
 
 Start at **72 Hz**. The refresh rate sets the display target. The optional FPS counter shows how many new frames the game actually renders each second. If a busy race feels uneven, lower the resolution one step and check the counter again. **Reset to Defaults** restores the settings above along with the game's other defaults.
 

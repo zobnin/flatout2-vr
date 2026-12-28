@@ -2106,7 +2106,7 @@ extern "C" void recomp_hook(uint32_t va){
             // EBP and EBX retain SetCarView's car and mode. Only the
             // main camera may expose the driver during visibility tests.
             if (edit.camera && g_ebx == 0 && ptr(read32(g_esp + 0x28), 0x108) == edit.camera)
-                cockpit.show(g_ebp, quest::displayMenu.showCockpitGlass());
+                cockpit.show(g_ebp);
         } else if (va == 0x0058B03E) {
             if (!edit.camera || ptr(g_esi, 0x108) != edit.camera) return;
             // Both visibility traversals share these planes. Reflections

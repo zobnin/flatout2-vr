@@ -52,9 +52,9 @@ if PC and menu_options and Input.QuestDisplay and Input.QuestChoices then
   end
 
   local rows = {}
-  local titles = {"Resolution", "Refresh rate", "FPS Counter", "Race HUD", "Cockpit Glass"}
-  -- Replace the spacer after View Distance. The ten-row preview expands
-  -- to show Cockpit Glass and Reset when Game Options opens.
+  local titles = {"Resolution", "Refresh rate", "FPS Counter", "Race HUD"}
+  -- Replace the spacer after View Distance so all four VR settings fit
+  -- in the ten-row preview. Reset appears below them when the menu opens.
   table.remove(options_game_pc, 7)
   for i,title in ipairs(titles) do
     local item = {title=ConvertToWString(title), type=TYPE_VALUE,

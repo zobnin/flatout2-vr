@@ -257,9 +257,9 @@ void testDraw() {
     write32(model + 0x30, list);
     write32(model + 0x34, list+4);
     write32(list, batch);
-    cockpit.show(car + 4, true);
+    cockpit.show(car + 4);
     assert(read32(driver + C::flags) == 0x203 && !cockpit.wheelBatch);
-    cockpit.show(car, true);
+    cockpit.show(car);
     assert(cockpit.wheelBatch == batch);
     assert(read32(driver + C::flags) == 0x201 && read32(wheel + C::flags) == 0x10);
     const auto draw = C::load<C::UpperBody>(car + C::headPose);
@@ -281,7 +281,7 @@ void testDraw() {
     assert(read32(driver + C::flags) == 0x213 && read32(wheel + C::flags) == 0x12);
     assert(!std::memcmp(ptr(car + C::headPose, sizeof saved), &saved, sizeof saved));
     write32(car + C::wheelNode, 0);
-    cockpit.show(car, false);
+    cockpit.show(car);
     assert(read32(driver + C::flags) == 0x211 && !cockpit.wheelFlags && !cockpit.wheelBatch);
     cockpit.restore();
     write32(car + C::wheelNode, wheel);
@@ -349,11 +349,9 @@ void testWindows() {
     for (auto batch : {front, side, quarter, rival}) write32(batch + C::batchFlags, 0x14003);
     write32(fixed + C::batchFlags, 0x40);
     store(left + C::broken, uint8_t(1));
-    cockpit.show(car + 4, true);
-    cockpit.show(car, false);
+    cockpit.show(car + 4);
     assert(cockpit.windows.empty() && read32(front + C::batchFlags) == 0x14003);
-    cockpit.restore();
-    cockpit.show(car, true);
+    cockpit.show(car);
     assert(read32(front + C::batchFlags) == 0x4003);
     assert(read32(side + C::batchFlags) == 0x4003);
     assert(read32(rival + C::batchFlags) == 0x14003);
@@ -369,7 +367,7 @@ void testWindows() {
     assert(read32(quarter + C::batchFlags) == 0x14003);
     store(left + C::broken, uint8_t(0)); // repair, same car and camera mode
     store(car + C::windowSlots + C::broken, uint8_t(1));
-    cockpit.show(car, true);
+    cockpit.show(car);
     cockpit.windowPass = true;
     assert(cockpit.glassOf(front) == Glass::Broken && cockpit.glassOf(side) == Glass::Whole);
     cockpit.restore();
@@ -380,7 +378,7 @@ void testWindows() {
     view.viewToCabin = view.viewToBody = identity;
     cockpit.setClipVolumes(camera, view);
     assert(view.viewToCabin == quest::Matrix{} && view.viewToBody == quest::Matrix{});
-    cockpit.show(car, true);
+    cockpit.show(car);
     assert(cockpit.windows.empty() && read32(front + C::batchFlags) == 0x10003);
     assert(read32(driver + C::flags) == 0x213 && read32(wheel + C::flags) == 0x12);
     assert(!cockpit.seat.calibrated && !cockpit.weight);
@@ -404,7 +402,7 @@ void testReseat() {
     closeTo(eye->x, 10.215f);
     closeTo(eye->y, 2.70f);
     closeTo(eye->z, 5.4f);
-    cockpit.show(car, false);
+    cockpit.show(car);
     assert(!(read32(driver + C::flags) & C::hidden));
     cockpit.restore();
 }
@@ -483,7 +481,7 @@ void testMotion() {
     // The current head rotation must still reach the tracked view unfiltered.
     const auto tracked = quest::turnCamera(draw, view.rotation);
     closeTo(C::load<quest::Matrix>(camera + 0x80)[8], tracked[8]);
-    cockpit.show(car, false);
+    cockpit.show(car);
     assert(C::load<quest::Matrix>(car + C::pose) == draw);
     assert(C::load<quest::Matrix>(car + C::headPose + sizeof(draw)) == draw);
     cockpit.restore();
