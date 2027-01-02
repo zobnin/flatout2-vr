@@ -6,6 +6,8 @@ Switch to the driver’s seat with **X**, look through the side window as a riva
 
 [Installation](#install-on-quest) · [Controls](#touch-controls) · [VR settings](#vr-display-settings) · [Developer guide](quest/README.md) · [Credits](#credits) · [Support me on Patreon](https://www.patreon.com/cw/zobnin)
 
+<a href="https://buymeacoffee.com/zobnin"><img src="https://cdn.buymeacoffee.com/buttons/v2/default-yellow.png" alt="Buy me a coffee" height="40"></a>
+
 ## Project status
 
 The port is experimental. Testing on Quest 3 has covered career races, single races and stunt events. Performance varies with the track, the number of cars and the selected resolution.
